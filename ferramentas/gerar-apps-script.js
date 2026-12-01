@@ -19,6 +19,7 @@ const trocas = [
   ['  <link rel="icon" href="icones/48.png">\n', ''],
   ['  <link rel="stylesheet" href="painel.css">', `  <style>\n${css}  </style>`],
   ['  <script src="planilha.js"></script>', `  <script>\n${ler('planilha.js')}  </script>`],
+  ['  <script src="dashy-conexao.js"></script>\n', ''], // só a extensão conversa com a aba do Dashy
   ['  <script src="painel.js"></script>', `  <script>\n${ler('painel.js')}  </script>`],
 ];
 let html = ler('painel.html');

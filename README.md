@@ -107,6 +107,29 @@ Os caminhos usados (XPath) vieram das telas do Dashy. Se o Dashy mudar a tela, o
 
 **Instalar ou atualizar a extensão:** baixe o repositório (Code → Download ZIP), extraia, e em `chrome://extensions` clique em **Recarregar** na Discadora LIFE (ou **Carregar sem compactação** → pasta `extensao`, na primeira vez). Recarregue também a aba do Dashy (F5). Em **Configurações**, cole o seu token da Api4Com: o ramal é descoberto sozinho.
 
+## Ponte: Planilha Google + Dashy
+
+Com a ponte, você usa a **Discadora do Google** (no PC ou no celular) e as tarefas de nova tentativa são criadas no Dashy pela **extensão, num PC que fica ligado** com o Chrome e o Dashy abertos.
+
+Como funciona:
+
+1. Ao clicar em **Não atendeu** na Discadora do Google, o pedido vai para uma aba nova da planilha, **"Fila Dashy"**, com nome, telefone, dia, horário e situação.
+2. A cada **30 segundos**, a extensão do PC busca os pedidos pelo link `/exec` da sua Discadora. Esse link só responde para a sua conta Google.
+3. Para cada pedido, ela traz a aba do Dashy para a frente por alguns segundos, cria a tarefa (mesmo passo a passo da extensão) e volta para a aba onde você estava. O Chrome "congela" abas em segundo plano, por isso a aba precisa vir para a frente.
+4. A situação na "Fila Dashy" muda para **feita** ou **erro** (com o motivo). Se o Dashy não estiver aberto no PC, o pedido continua **pendente** até ele ser aberto.
+
+A Discadora do Google avisa quando algo não vai bem: a extensão do PC não se conectou (ou sumiu há alguns minutos), o Dashy não está aberto no PC, ou houve tarefas com erro nas últimas 24 h.
+
+**Configurar (uma vez):**
+
+1. Atualize os dois arquivos do Apps Script (`Codigo.gs` e `Discadora.html`) e faça **Implantar → Gerenciar implantações → lápis → Nova versão → Implantar**.
+2. No PC que vai ficar ligado, instale ou atualize a **extensão** (Recarregar em `chrome://extensions`).
+3. Nesse Chrome, logado na **conta Google dona da planilha**, abra uma vez o link `/exec` da Discadora. A extensão reconhece o link sozinha. Se precisar, cole o link em Configurações da extensão → Dashy CRM.
+4. Abra o **Dashy** (logado) nesse mesmo Chrome e deixe aberto.
+5. Na Discadora do Google: **Configurações → marque "Quando não atender, pedir no Dashy a tarefa…"**.
+
+**Testar sem ligar para ninguém:** na Discadora do Google, **Configurações → Modo teste**. Ela mostra o lead e os botões sem ligar, e "Não atendeu" pede a tarefa normalmente. O Modo teste desliga sozinho ao recarregar a página.
+
 ## Publicar como site na Vercel
 
 O repositório já vem com o `vercel.json` pronto: não há etapa de build, o site é servido a partir da pasta `extensao/`, e as funções em `api/` repassam os pedidos para a Api4Com. Elas existem porque o navegador bloqueia chamadas diretas de um site para a API da Api4Com (CORS), e não guardam nada.
@@ -210,6 +233,8 @@ extensao/
   fontes/              fonte Montserrat (licença OFL)
   modelo/              modelo da planilha (.xlsx)
   manifest.json        configuração da extensão do Chrome
-  background.js        abre o painel ao clicar no ícone da extensão
+  background.js        abre o painel ao clicar no ícone e faz a ponte com a Planilha Google (a cada 30 s)
   dashy.js             roda na aba do Dashy: lê o pipeline e cria a tarefa de nova tentativa
+  dashy-conexao.js     conversa com a aba do Dashy (usado pelo painel e pela ponte)
+  ponte-captura.js     reconhece o link da Discadora do Google para a ponte
 ```

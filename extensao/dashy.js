@@ -432,20 +432,25 @@
 
   // ---------- Conversa com o painel ----------
 
+  // Uma ação por vez na tela (o painel e a ponte com a Planilha Google podem pedir juntos)
+  let fila = Promise.resolve();
+
   chrome.runtime.onConnect.addListener((porta) => {
     if (porta.name !== 'discadora-dashy') return;
     let cancelado = false;
-    porta.onMessage.addListener(async (msg) => {
+    porta.onMessage.addListener((msg) => {
       if (msg.tipo === 'cancelar') { cancelado = true; return; }
-      try {
-        let resultado;
-        if (msg.tipo === 'criarTarefa') resultado = await criarTarefa(msg);
-        else if (msg.tipo === 'lerPipeline') resultado = { ok: true, ...(await lerPipeline(msg, porta, () => cancelado)) };
-        else return;
-        porta.postMessage({ tipo: 'fim', ...resultado });
-      } catch (erro) {
-        porta.postMessage({ tipo: 'fim', ok: false, passo: erro.passo || '', erro: erro.message });
-      }
+      if (msg.tipo !== 'criarTarefa' && msg.tipo !== 'lerPipeline') return;
+      fila = fila.then(async () => {
+        try {
+          const resultado = msg.tipo === 'criarTarefa'
+            ? await criarTarefa(msg)
+            : { ok: true, ...(await lerPipeline(msg, porta, () => cancelado)) };
+          porta.postMessage({ tipo: 'fim', ...resultado });
+        } catch (erro) {
+          try { porta.postMessage({ tipo: 'fim', ok: false, passo: erro.passo || '', erro: erro.message }); } catch { /* painel fechado */ }
+        }
+      });
     });
   });
 })();

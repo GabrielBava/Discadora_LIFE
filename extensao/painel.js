@@ -41,12 +41,12 @@ const armazenamento = EH_EXTENSAO ? chrome.storage.local : {
 
 // Ramal padrão. O token padrão NÃO fica aqui: no site ele está na variável de
 // ambiente API4COM_TOKEN da Vercel e é usado pela função /api/discar.
-const CONFIG_PADRAO = { ramal: '1204', token: '', dashyTarefa: true, dashySeletorCard: '', modoTeste: false };
+const CONFIG_PADRAO = { ramal: '1204', token: '', dashyTarefa: true, dashySeletorCard: '', modoTeste: false, ponteUrl: '' };
 
 // Dashy CRM (só na extensão): tarefa de nova tentativa quando o lead não atende
 const TITULO_TAREFA_DASHY = 'Ligação - Nova Tentativa';
 const HORARIOS_DASHY = ['12:00', '15:00', '18:00'];
-const ABA_DASHY = /^https:\/\/([^/]+\.)?dashycrm\.com\.br\//;
+// (acharAbaDashy, conversarComDashy e conversaDashy ficam em dashy-conexao.js)
 // Senha que libera as Configurações (guardada só como SHA-256)
 const HASH_SENHA_CONFIG = 'e68adee72e4d3c421f15cc33523be1c38208e4489b91d5e426503d99c5a7d790';
 const SEM_ETAPA = '(sem etapa)';
@@ -76,6 +76,7 @@ const estado = {
 const tela = {
   discando: false, anotando: false, mensagem: null, tokenNoServidor: false, configLiberada: false,
   dashy: null,          // último aviso da integração com o Dashy { texto, tipo, contato? }
+  ponte: null,          // Planilha Google: situação da ponte com o Dashy (feita pela extensão no PC)
   lendoDashy: false,    // lendo o pipeline do Dashy
 };
 
@@ -299,7 +300,7 @@ async function discarAtual() {
     tipo: 'ok',
   });
   try {
-    if (EH_EXTENSAO && estado.config.modoTeste) {
+    if ((EH_EXTENSAO || MODO_GOOGLE) && estado.config.modoTeste) {
       // Modo teste: nenhuma ligação; só marca como "em ligação" para testar os botões
       contato.ligadoEm = Date.now();
       tela.mensagem = { texto: 'MODO TESTE: nenhuma ligação foi feita. Use os botões para testar (ex.: Não atendeu cria a tarefa no Dashy).', tipo: 'aviso' };
@@ -377,6 +378,7 @@ async function naoAtendeu() {
   if (!(await registrar({ resultado: 'Não atendeu' }))) return;
   // A tarefa é criada na aba do Dashy enquanto a Discadora já liga para o próximo
   if (EH_EXTENSAO && estado.config.dashyTarefa && contato) criarTarefaDashy(contato);
+  if (MODO_GOOGLE && tela.ponte?.ativa && contato) pedirTarefaPelaPonte(contato);
   await ligarParaProximo();
 }
 
@@ -438,6 +440,9 @@ async function carregarPlanilhaGoogle() {
     estado.config.ramal = r.ramal;
     $('ramal').value = r.ramal || '';
     tela.tokenNoServidor = r.tokenSalvo;
+    tela.ponte = r.ponte || null;
+    $('dashyTarefa').checked = Boolean(r.ponte?.ativa);
+    tela.dashy = avisoPonte(tela.ponte);
     // Lead em andamento = o último que foi ligado e ainda não tem resultado
     estado.atual = -1;
     let maisRecente = 0;
@@ -525,55 +530,12 @@ function proximaTentativa(agora = new Date()) {
   return { ano: amanha.getFullYear(), mes: amanha.getMonth() + 1, dia: amanha.getDate(), hora };
 }
 
-async function acharAbaDashy() {
-  const [ativa] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (ativa && ABA_DASHY.test(ativa.url || '')) return ativa;
-  const abas = await chrome.tabs.query({ url: 'https://*.dashycrm.com.br/*' });
-  return abas.find((a) => a.windowId === ativa?.windowId) || abas[0] || null;
-}
-
 // Uma ação por vez na aba do Dashy (tarefas em sequência, leitura do pipeline)
 let filaDashy = Promise.resolve();
 function naFilaDoDashy(acao) {
   const vez = filaDashy.then(acao, acao);
   filaDashy = vez.catch(() => {});
   return vez;
-}
-
-let conversaDashy = null; // para poder parar a leitura
-
-// Conversa com o dashy.js na aba. Se a aba foi aberta antes da extensão, injeta o script.
-function conversarComDashy(aba, mensagem, aoProgresso) {
-  return new Promise((ok, falha) => {
-    const tentar = (jaInjetou) => {
-      const porta = chrome.tabs.connect(aba.id, { name: 'discadora-dashy' });
-      let terminou = false;
-      conversaDashy = porta;
-      porta.onMessage.addListener((m) => {
-        if (m.tipo === 'progresso') aoProgresso?.(m);
-        if (m.tipo !== 'fim') return;
-        terminou = true;
-        conversaDashy = null;
-        porta.disconnect();
-        ok(m);
-      });
-      porta.onDisconnect.addListener(async () => {
-        if (terminou) return;
-        conversaDashy = null;
-        const erro = chrome.runtime.lastError?.message || '';
-        if (!jaInjetou && /receiving end|could not establish/i.test(erro)) {
-          try {
-            await chrome.scripting.executeScript({ target: { tabId: aba.id }, files: ['dashy.js'] });
-            tentar(true);
-            return;
-          } catch { /* cai no erro abaixo */ }
-        }
-        falha(new Error('A aba do Dashy não respondeu. Recarregue o Dashy (F5) e tente de novo.'));
-      });
-      porta.postMessage(mensagem);
-    };
-    tentar(false);
-  });
 }
 
 const dataCurta = (q) => `${String(q.dia).padStart(2, '0')}/${String(q.mes).padStart(2, '0')}`;
@@ -609,6 +571,58 @@ function criarTarefaDashy(contato) {
     await salvar();
     render();
   });
+}
+
+// Planilha Google: o pedido vai para a aba "Fila Dashy"; a extensão no PC cria a tarefa
+async function pedirTarefaPelaPonte(contato) {
+  const quando = proximaTentativa();
+  const nome = contato.nome || telefoneLegivel(contato);
+  try {
+    const r = await servidor('pedirTarefaDashy', { nome: contato.nome, telefone: contato.telefone }, quando);
+    if (r.pedida) {
+      tela.dashy = { texto: `Dashy: tarefa de nova tentativa pedida para ${nome} (${dataCurta(quando)} às ${quando.hora}). A extensão no PC cria em até 30 s.` };
+    }
+  } catch (erro) {
+    tela.dashy = { texto: `Dashy: não consegui pedir a tarefa para ${nome}: ${erro.message || erro}`, tipo: 'erro' };
+  }
+  render();
+}
+
+// Avisos da ponte (Planilha Google)
+function avisoPonte(p) {
+  if (!p?.ativa) return null;
+  if (p.vistaHaMin === null) {
+    return { texto: 'Dashy: a extensão do PC ainda não se conectou. Abra esta Discadora uma vez no Chrome do PC (com a extensão instalada) e deixe o Dashy aberto.', tipo: 'erro' };
+  }
+  if (p.vistaHaMin > 3) {
+    return {
+      texto: `Dashy: a extensão do PC não aparece há ${p.vistaHaMin} min${p.pendentes ? ` e há ${plural(p.pendentes, 'tarefa esperando', 'tarefas esperando')}` : ''}. ` +
+        'Deixe o PC ligado com o Chrome, a extensão e o Dashy abertos.',
+      tipo: 'erro',
+    };
+  }
+  if (p.semDashy) {
+    return {
+      texto: 'Dashy: a extensão do PC está ligada, mas o Dashy não está aberto lá' +
+        (p.pendentes ? ` (${plural(p.pendentes, 'tarefa esperando', 'tarefas esperando')})` : '') + '. Abra o Dashy no Chrome do PC.',
+      tipo: 'erro',
+    };
+  }
+  if (p.erros) return { texto: `Dashy: ${plural(p.erros, 'tarefa', 'tarefas')} com erro nas últimas 24 h. Veja a aba "Fila Dashy" da planilha.`, tipo: 'erro' };
+  if (p.pendentes) return { texto: `Dashy: ${plural(p.pendentes, 'tarefa na fila', 'tarefas na fila')}; a extensão no PC cria em até 30 s.` };
+  return { texto: 'Dashy: ponte ativa. As tarefas pedidas já foram criadas pela extensão do PC.', tipo: 'ok' };
+}
+
+async function atualizarPonte() {
+  try {
+    tela.ponte = await servidor('statusPonte');
+    const aviso = avisoPonte(tela.ponte);
+    // Problemas (erro) sempre aparecem; senão, mantém o "tarefa pedida" enquanto ela está na fila
+    const manterPedido = tela.dashy && /pedida/.test(tela.dashy.texto) && tela.ponte.pendentes;
+    if (aviso && (aviso.tipo === 'erro' || !manterPedido)) tela.dashy = aviso;
+    if (!tela.ponte.ativa) tela.dashy = null;
+    render();
+  } catch { /* tenta de novo na próxima */ }
 }
 
 async function lerPipelineDashy() {
@@ -748,7 +762,26 @@ function render() {
   renderDashy();
 }
 
+// Extensão: situação da ponte com a Planilha Google (gravada pelo background.js)
+async function mostrarSituacaoPonte() {
+  const { ponteStatus: p } = await chrome.storage.local.get('ponteStatus');
+  mostrar('statusPonte', Boolean(p));
+  if (!p) return;
+  $('statusPonte').textContent = `Ponte com a Planilha Google: última busca às ${hora(p.quando)}` +
+    (p.feitas ? ` · ${plural(p.feitas, 'tarefa criada', 'tarefas criadas')} hoje` : '') +
+    (p.mensagem ? ` · ${p.mensagem}` : '');
+}
+
 function renderDashy() {
+  if (MODO_GOOGLE) {
+    mostrar('avisoTeste', Boolean(estado.config.modoTeste));
+    mostrar('caixaDashy', Boolean(tela.dashy));
+    if (tela.dashy) {
+      $('statusDashy').textContent = tela.dashy.texto;
+      $('caixaDashy').className = 'caixa-dashy ' + (tela.dashy.tipo || '');
+    }
+    return;
+  }
   if (!EH_EXTENSAO) return;
   mostrar('avisoTeste', Boolean(estado.config.modoTeste));
   mostrar('btnLerDashy', true);
@@ -871,6 +904,7 @@ function lerFormulario() {
     dashyTarefa: $('dashyTarefa').checked,
     dashySeletorCard: $('dashySeletorCard').value.trim(),
     modoTeste: $('modoTeste').checked,
+    ponteUrl: $('ponteUrl').value.trim(),
   };
 }
 
@@ -880,6 +914,7 @@ function preencherFormulario(c) {
   $('dashyTarefa').checked = c.dashyTarefa !== false;
   $('dashySeletorCard').value = c.dashySeletorCard || '';
   $('modoTeste').checked = Boolean(c.modoTeste);
+  $('ponteUrl').value = c.ponteUrl || '';
 }
 
 async function salvarConfig() {
@@ -892,6 +927,7 @@ async function salvarConfig() {
       $('ramal').value = r.ramal || '';
       tela.tokenNoServidor = r.tokenSalvo;
       $('token').value = '';
+      atualizarPonte();
       $('statusConfig').textContent = !r.tokenSalvo ? 'Salvo. Falta colar o token da Api4Com.'
         : r.ramal ? `Salvo na sua conta Google. Ramal ${r.ramal}${r.ramalDetectado ? ' (descoberto pelo token)' : ''}.`
           : 'Token salvo, mas não encontrei o ramal dele na Api4Com. Confira se o token é do seu usuário.';
@@ -1031,8 +1067,31 @@ async function iniciar() {
   $('btnDiscarDeNovo').addEventListener('click', discarAtual);
   $('lnkDiscarDeNovo').addEventListener('click', discarAtual);
   $('btnPular').addEventListener('click', pular);
+  if (MODO_GOOGLE) {
+    mostrar('cfgDashy', true);
+    for (const id of ['rotuloSeletorCard', 'rotuloPonteUrl']) mostrar(id, false);
+    // Modo teste: só nesta tela, sem salvar (desliga ao recarregar a página)
+    estado.config.modoTeste = false;
+    $('modoTeste').checked = false;
+    $('modoTeste').addEventListener('change', () => { estado.config.modoTeste = $('modoTeste').checked; render(); });
+    $('rotuloModoTeste').querySelector('span').innerHTML =
+      '<strong>Modo teste:</strong> não faz ligações (vale só nesta tela e desliga ao recarregar). Serve para testar os botões e as tarefas no Dashy.';
+    $('textoDashyTarefa').textContent = 'Quando não atender, pedir no Dashy a tarefa "Ligação - Nova Tentativa" para o dia seguinte. ' +
+      'Quem cria é a extensão da Discadora no PC, com o Chrome e o Dashy abertos (em até 30 s).';
+    $('dashyTarefa').addEventListener('change', salvarConfig);
+    setInterval(() => { if (tela.ponte?.ativa) atualizarPonte(); }, 30000);
+  }
   if (EH_EXTENSAO) {
     mostrar('cfgDashy', true);
+    mostrarSituacaoPonte();
+    chrome.storage.onChanged.addListener((mudou) => {
+      if (mudou.ponteStatus) mostrarSituacaoPonte();
+      if (mudou.config?.newValue?.ponteUrl !== undefined && mudou.config.newValue.ponteUrl !== $('ponteUrl').value) {
+        estado.config.ponteUrl = mudou.config.newValue.ponteUrl;
+        $('ponteUrl').value = estado.config.ponteUrl;
+      }
+    });
+    $('ponteUrl').addEventListener('change', async () => { await salvarConfig(); chrome.runtime.sendMessage({ tipo: 'ponte:agora' }).catch(() => {}); });
     $('btnLerDashy').addEventListener('click', lerPipelineDashy);
     $('btnPararDashy').addEventListener('click', () => conversaDashy?.postMessage({ tipo: 'cancelar' }));
     $('btnRepetirDashy').addEventListener('click', () => tela.dashy?.contato && criarTarefaDashy(tela.dashy.contato));

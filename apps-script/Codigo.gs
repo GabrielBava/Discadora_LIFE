@@ -10,6 +10,11 @@
  *  - grava "Data/hora da ligação", "Resultado", "Anotação" e "Reunião agendada" nas
  *    colunas ao lado dos dados.
  *
+ * Ponte com o Dashy CRM: com a opção ligada, cada "Não atendeu" vira um pedido na aba
+ * "Fila Dashy". A extensão do Chrome, no PC com o Dashy aberto, busca os pedidos por este
+ * mesmo link (?acao=fila), cria a tarefa "Ligação - Nova Tentativa" no Dashy e devolve o
+ * resultado (?acao=concluir). O link só responde para a sua conta Google.
+ *
  * O token NÃO fica neste código: ele é salvo pela tela de Configurações da Discadora
  * (PropertiesService, privado da sua conta).
  *
@@ -25,8 +30,17 @@ const TITULOS_REGISTRO = {
   ligadoEm: 'Data/hora da ligação', resultado: 'Resultado', anotacao: 'Anotação', agendamento: 'Reunião agendada',
 };
 const GATEWAY = 'discadora-life';
+const ABA_FILA = 'Fila Dashy';
+const CAB_FILA = ['ID', 'Pedido em', 'Nome', 'Telefone', 'Dia', 'Horário', 'Situação', 'Detalhe', 'Atualizado em'];
 
-function doGet() {
+function doGet(e) {
+  // Pedidos da extensão (ponte com o Dashy): respondem em JSON
+  const acao = e && e.parameter && e.parameter.acao;
+  if (acao) {
+    let resposta;
+    try { resposta = apiPonte_(e.parameter); } catch (erro) { resposta = { ok: false, erro: erro.message }; }
+    return ContentService.createTextOutput(JSON.stringify(resposta)).setMimeType(ContentService.MimeType.JSON);
+  }
   return HtmlService.createHtmlOutputFromFile('Discadora')
     .setTitle('Discadora LIFE')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
@@ -44,6 +58,7 @@ function lerPlanilha() {
     linhas,
     ramal: config.ramal,
     tokenSalvo: Boolean(config.token),
+    ponte: statusPonte(),
   };
 }
 
@@ -138,6 +153,7 @@ function salvarConfig(novo) {
     detectado = atualizarRamal_(String(novo.token).trim());
   }
   if (!detectado && novo.ramal) props.setProperty('RAMAL', String(novo.ramal).trim());
+  if ('dashyTarefa' in novo) props.setProperty('DASHY_PONTE', novo.dashyTarefa ? 'sim' : 'nao');
   const config = config_();
   return { ramal: config.ramal, tokenSalvo: Boolean(config.token), ramalDetectado: Boolean(detectado) };
 }
@@ -167,6 +183,116 @@ function gerarToken(email, senha) {
   PropertiesService.getUserProperties().setProperty('API4COM_TOKEN', token);
   const ramal = atualizarRamal_(token);
   return { tokenSalvo: true, semValidade: token !== temporario, ramal };
+}
+
+// ---------- Ponte com o Dashy (feita pela extensão no PC) ----------
+
+/** Pede a tarefa de nova tentativa no Dashy (se a ponte estiver ligada). quando = { ano, mes, dia, hora } */
+function pedirTarefaDashy(lead, quando) {
+  if (PropertiesService.getUserProperties().getProperty('DASHY_PONTE') !== 'sim') return { pedida: false };
+  const trava = LockService.getScriptLock();
+  trava.waitLock(20000);
+  try {
+    const fila = abaFila_();
+    const id = `t${Date.now()}${Math.floor(Math.random() * 1000)}`;
+    const dia = `${dois_(quando.dia)}/${dois_(quando.mes)}/${quando.ano}`;
+    const linha = fila.getLastRow() + 1;
+    fila.getRange(linha, 4, 1, 3).setNumberFormat('@'); // telefone, dia e horário como texto
+    fila.getRange(linha, 1, 1, CAB_FILA.length).setValues([[
+      id, new Date(), textoSeguro_(lead.nome), String(lead.telefone || ''), dia, quando.hora, 'pendente', '', new Date(),
+    ]]);
+    return { pedida: true, id };
+  } finally {
+    trava.releaseLock();
+  }
+}
+
+/** Situação da ponte, para a tela avisar se a extensão do PC parou de buscar os pedidos */
+function statusPonte() {
+  const props = PropertiesService.getUserProperties();
+  const ativa = props.getProperty('DASHY_PONTE') === 'sim';
+  const vista = Number(props.getProperty('PONTE_VISTA') || 0);
+  let pendentes = 0;
+  let erros = 0;
+  const fila = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ABA_FILA);
+  if (fila && fila.getLastRow() > 1) {
+    const umDia = Date.now() - 24 * 3600000;
+    for (const linha of fila.getRange(2, 7, fila.getLastRow() - 1, 3).getValues()) {
+      if (linha[0] === 'pendente' || linha[0] === 'executando') pendentes++;
+      if (linha[0] === 'erro' && linha[2] instanceof Date && linha[2].getTime() > umDia) erros++;
+    }
+  }
+  const semDashy = Number(props.getProperty('PONTE_SEM_DASHY') || 0);
+  return {
+    ativa, pendentes, erros,
+    vistaHaMin: vista ? Math.floor((Date.now() - vista) / 60000) : null,
+    semDashy: Boolean(semDashy && Date.now() - semDashy < 2 * 60000),
+  };
+}
+
+function apiPonte_(p) {
+  if (p.acao === 'ping') return { ok: true, discadora: true, ativa: statusPonte().ativa };
+  if (p.acao === 'fila') {
+    // semDashy: a extensão está ligada, mas o Dashy não está aberto no PC (não pega pedidos)
+    PropertiesService.getUserProperties().setProperty('PONTE_SEM_DASHY', p.semDashy ? String(Date.now()) : '');
+    return { ok: true, tarefas: pegarPendentes_(p.max === undefined ? 5 : Number(p.max)) };
+  }
+  if (p.acao === 'concluir') {
+    concluir_(p.id, p.ok === '1', p.msg || '');
+    return { ok: true };
+  }
+  return { ok: false, erro: 'Ação desconhecida.' };
+}
+
+// Entrega os pedidos pendentes (e os "executando" esquecidos há mais de 10 min) e marca "executando"
+function pegarPendentes_(max) {
+  PropertiesService.getUserProperties().setProperty('PONTE_VISTA', String(Date.now()));
+  const fila = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ABA_FILA);
+  if (!max || !fila || fila.getLastRow() < 2) return [];
+  const trava = LockService.getScriptLock();
+  trava.waitLock(20000);
+  try {
+    const linhas = fila.getRange(2, 1, fila.getLastRow() - 1, CAB_FILA.length).getValues();
+    const agora = Date.now();
+    const tarefas = [];
+    linhas.forEach((l, i) => {
+      if (tarefas.length >= max) return;
+      const atualizado = l[8] instanceof Date ? l[8].getTime() : 0;
+      if (!(l[6] === 'pendente' || (l[6] === 'executando' && agora - atualizado > 10 * 60000))) return;
+      const [d, m, a] = String(l[4]).split('/').map(Number);
+      tarefas.push({ id: String(l[0]), nome: String(l[2]), telefone: String(l[3]), numero: digitos_(l[3]), quando: { ano: a, mes: m, dia: d, hora: String(l[5]) } });
+      fila.getRange(i + 2, 7, 1, 3).setValues([['executando', '', new Date()]]);
+    });
+    return tarefas;
+  } finally {
+    trava.releaseLock();
+  }
+}
+
+function concluir_(id, deuCerto, mensagem) {
+  const fila = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ABA_FILA);
+  if (!fila || fila.getLastRow() < 2) return;
+  const ids = fila.getRange(2, 1, fila.getLastRow() - 1, 1).getValues().map((l) => String(l[0]));
+  const i = ids.indexOf(String(id));
+  if (i < 0) return;
+  fila.getRange(i + 2, 7, 1, 3).setValues([[deuCerto ? 'feita' : 'erro', textoSeguro_(String(mensagem).slice(0, 300)), new Date()]]);
+}
+
+// A aba da fila fica no fim da planilha (não atrapalha a leitura dos leads)
+function abaFila_() {
+  const planilha = SpreadsheetApp.getActiveSpreadsheet();
+  let fila = planilha.getSheetByName(ABA_FILA);
+  if (!fila) {
+    fila = planilha.insertSheet(ABA_FILA, planilha.getSheets().length);
+    fila.appendRow(CAB_FILA);
+    fila.getRange(1, 1, 1, CAB_FILA.length).setFontWeight('bold');
+    fila.setFrozenRows(1);
+  }
+  return fila;
+}
+
+function dois_(n) {
+  return String(n).padStart(2, '0');
 }
 
 // ---------- Auxiliares (o "_" no fim esconde a função da página) ----------
@@ -241,7 +367,7 @@ function config_() {
 function aba_() {
   const planilha = SpreadsheetApp.getActiveSpreadsheet();
   const nome = PropertiesService.getScriptProperties().getProperty('ABA');
-  return (nome && planilha.getSheetByName(nome)) || planilha.getSheets()[0];
+  return (nome && planilha.getSheetByName(nome)) || planilha.getSheets().find((a) => a.getName() !== ABA_FILA) || planilha.getSheets()[0];
 }
 
 // Datas vão em ISO (independe do fuso do aparelho); números sem notação científica

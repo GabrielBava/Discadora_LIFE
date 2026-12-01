@@ -165,15 +165,19 @@
 
       <fieldset id="cfgDashy" class="cfg-dashy" hidden>
         <legend>Dashy CRM</legend>
-        <label class="linha"><input id="modoTeste" type="checkbox">
+        <label id="rotuloModoTeste" class="linha"><input id="modoTeste" type="checkbox">
           <span><strong>Modo teste:</strong> não faz ligações. Serve para testar os botões e as tarefas no Dashy sem ligar para o cliente.</span>
         </label>
         <label class="linha"><input id="dashyTarefa" type="checkbox">
-          <span>Quando não atender, criar no Dashy a tarefa "Ligação - Nova Tentativa" para o dia seguinte (12:00, 15:00 ou 18:00, o próximo horário)</span>
+          <span id="textoDashyTarefa">Quando não atender, criar no Dashy a tarefa "Ligação - Nova Tentativa" para o dia seguinte (12:00, 15:00 ou 18:00, o próximo horário)</span>
         </label>
-        <label>Seletor dos cards do pipeline (opcional; vazio = automático)
+        <label id="rotuloSeletorCard">Seletor dos cards do pipeline (opcional; vazio = automático)
           <input id="dashySeletorCard" type="text" placeholder="automático">
         </label>
+        <label id="rotuloPonteUrl">Ponte com a Planilha Google: link da Discadora do Google (termina em /exec). Ele é preenchido sozinho quando você abre a Discadora do Google neste Chrome.
+          <input id="ponteUrl" type="text" placeholder="https://script.google.com/macros/s/.../exec">
+        </label>
+        <p id="statusPonte" class="info" hidden></p>
       </fieldset>
 
       <div class="duplo">
@@ -204,6 +208,7 @@
   </section>
 
   <script src="planilha.js"></script>
+  <script src="dashy-conexao.js"></script>
   <script src="painel.js"></script>
 </body>
 </html>

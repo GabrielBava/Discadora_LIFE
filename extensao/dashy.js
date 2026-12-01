@@ -335,18 +335,22 @@
   }
 
   // "Carregar mais (50 de 55)": clica até a coluna mostrar todos os leads
+  // Devolve quantos botões não responderam (aí a leitura fica parcial nessa coluna)
   async function carregarTudo(cancelado) {
+    const travados = new Set();
     for (let rodada = 0; rodada < 80 && !cancelado(); rodada++) {
       const botoes = [...document.querySelectorAll('[data-testid="column-load-more"], button')]
-        .filter((b, i, todos) => todos.indexOf(b) === i && visivel(b) && /carregar mais/i.test(b.textContent));
-      if (!botoes.length) return;
+        .filter((b, i, todos) => todos.indexOf(b) === i && !travados.has(b) && visivel(b) && /carregar mais/i.test(b.textContent));
+      if (!botoes.length) break;
       for (const b of botoes) {
         const antes = b.textContent;
         clicar(b);
-        await esperar(() => !b.isConnected || b.textContent !== antes, 8000);
+        const mudou = await esperar(() => !b.isConnected || b.textContent !== antes, 6000);
+        if (!mudou) travados.add(b); // não carregou: não insiste nesse botão
       }
       await pausa(300);
     }
+    return travados.size;
   }
 
   // Etapa = título da coluna onde o card está
@@ -403,7 +407,7 @@
   async function lerPipeline({ seletorCard }, porta, cancelado) {
     await fecharGaveta();
     porta.postMessage({ tipo: 'progresso', texto: 'Carregando todos os leads do quadro…' });
-    await carregarTudo(cancelado);
+    const naoCarregou = await carregarTudo(cancelado);
 
     const cards = cardsDoPipeline(seletorCard);
     if (!cards.length) {
@@ -423,7 +427,7 @@
     // Um por telefone (o mesmo lead pode aparecer em mais de um lugar)
     const porFone = new Map();
     for (const l of leads) porFone.set(digitos(l.telefone) || `sem-fone-${porFone.size}`, l);
-    return { leads: [...porFone.values()], parcial: cancelado() };
+    return { leads: [...porFone.values()], parcial: cancelado() || naoCarregou > 0, lidos: leads.length };
   }
 
   // ---------- Conversa com o painel ----------

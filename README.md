@@ -101,6 +101,8 @@ Um aviso verde abaixo dos botões confirma a tarefa criada. Se algo falhar, o av
 
 **Atendeu, Agendou e Descartar não criam tarefa.** A opção pode ser desligada em **Configurações → Dashy CRM**.
 
+**Modo teste** (Configurações → Dashy CRM): a Discadora faz tudo (mostra o lead, os botões, cria a tarefa no Dashy), mas **não liga para ninguém**. Uma faixa amarela no topo avisa que ele está ligado. Use para conferir as tarefas no Dashy sem ligar para clientes, e desligue depois.
+
 Os caminhos usados (XPath) vieram das telas do Dashy. Se o Dashy mudar a tela, o aviso mostra qual passo não foi encontrado.
 
 **Instalar ou atualizar a extensão:** baixe o repositório (Code → Download ZIP), extraia, e em `chrome://extensions` clique em **Recarregar** na Discadora LIFE (ou **Carregar sem compactação** → pasta `extensao`, na primeira vez). Recarregue também a aba do Dashy (F5). Em **Configurações**, cole o seu token da Api4Com: o ramal é descoberto sozinho.

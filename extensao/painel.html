@@ -8,6 +8,8 @@
   <link rel="stylesheet" href="painel.css">
 </head>
 <body>
+  <p id="avisoTeste" class="aviso-teste" hidden>MODO TESTE ligado: a Discadora não está ligando para ninguém.</p>
+
   <header class="topo">
     <div class="marca" aria-label="Grupo Life Brasil">
       Grupo<strong>Life</strong>Brasil
@@ -163,6 +165,9 @@
 
       <fieldset id="cfgDashy" class="cfg-dashy" hidden>
         <legend>Dashy CRM</legend>
+        <label class="linha"><input id="modoTeste" type="checkbox">
+          <span><strong>Modo teste:</strong> não faz ligações. Serve para testar os botões e as tarefas no Dashy sem ligar para o cliente.</span>
+        </label>
         <label class="linha"><input id="dashyTarefa" type="checkbox">
           <span>Quando não atender, criar no Dashy a tarefa "Ligação - Nova Tentativa" para o dia seguinte (12:00, 15:00 ou 18:00, o próximo horário)</span>
         </label>

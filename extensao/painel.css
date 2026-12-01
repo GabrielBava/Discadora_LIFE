@@ -367,6 +367,15 @@ details.login > summary { cursor: pointer; font-size: 13px; }
 .pilula.na-fila { background: #eeeeee; color: #555; }
 
 /* ---------- Dashy CRM ---------- */
+.aviso-teste {
+  margin: -18px -16px 14px;
+  padding: 8px 16px;
+  background: var(--amarelo);
+  color: #3b2f00;
+  font-size: 12px;
+  font-weight: 800;
+  text-align: center;
+}
 .link-esquerda { margin: 6px 0 0; }
 .caixa-dashy { padding: 10px 14px; border: 1px solid var(--borda); border-radius: 14px; background: #fafafa; font-size: 13px; }
 .caixa-dashy p { margin: 0; }

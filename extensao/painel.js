@@ -41,7 +41,7 @@ const armazenamento = EH_EXTENSAO ? chrome.storage.local : {
 
 // Ramal padrão. O token padrão NÃO fica aqui: no site ele está na variável de
 // ambiente API4COM_TOKEN da Vercel e é usado pela função /api/discar.
-const CONFIG_PADRAO = { ramal: '1204', token: '', dashyTarefa: true, dashySeletorCard: '' };
+const CONFIG_PADRAO = { ramal: '1204', token: '', dashyTarefa: true, dashySeletorCard: '', modoTeste: false };
 
 // Dashy CRM (só na extensão): tarefa de nova tentativa quando o lead não atende
 const TITULO_TAREFA_DASHY = 'Ligação - Nova Tentativa';
@@ -299,7 +299,11 @@ async function discarAtual() {
     tipo: 'ok',
   });
   try {
-    if (MODO_GOOGLE) {
+    if (EH_EXTENSAO && estado.config.modoTeste) {
+      // Modo teste: nenhuma ligação; só marca como "em ligação" para testar os botões
+      contato.ligadoEm = Date.now();
+      tela.mensagem = { texto: 'MODO TESTE: nenhuma ligação foi feita. Use os botões para testar (ex.: Não atendeu cria a tarefa no Dashy).', tipo: 'aviso' };
+    } else if (MODO_GOOGLE) {
       // O servidor liga e já grava a data/hora na planilha
       const r = await servidor('discar', refPlanilha(contato), {
         telefone: numero, nome: contato.nome, etapa: contato.etapa, campanha: contato.campanha,
@@ -746,6 +750,7 @@ function render() {
 
 function renderDashy() {
   if (!EH_EXTENSAO) return;
+  mostrar('avisoTeste', Boolean(estado.config.modoTeste));
   mostrar('btnLerDashy', true);
   $('btnLerDashy').disabled = tela.lendoDashy;
   mostrar('progressoDashy', tela.lendoDashy);
@@ -865,6 +870,7 @@ function lerFormulario() {
     token: $('token').value.trim(),
     dashyTarefa: $('dashyTarefa').checked,
     dashySeletorCard: $('dashySeletorCard').value.trim(),
+    modoTeste: $('modoTeste').checked,
   };
 }
 
@@ -873,6 +879,7 @@ function preencherFormulario(c) {
   $('token').value = c.token;
   $('dashyTarefa').checked = c.dashyTarefa !== false;
   $('dashySeletorCard').value = c.dashySeletorCard || '';
+  $('modoTeste').checked = Boolean(c.modoTeste);
 }
 
 async function salvarConfig() {
@@ -1031,6 +1038,7 @@ async function iniciar() {
     $('btnRepetirDashy').addEventListener('click', () => tela.dashy?.contato && criarTarefaDashy(tela.dashy.contato));
     $('dashyTarefa').addEventListener('change', salvarConfig);
     $('dashySeletorCard').addEventListener('change', salvarConfig);
+    $('modoTeste').addEventListener('change', async () => { await salvarConfig(); render(); });
   }
   $('abrirConfig').addEventListener('click', alternarConfig);
   $('formSenha').addEventListener('submit', conferirSenha);

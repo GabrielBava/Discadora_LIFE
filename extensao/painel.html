@@ -33,8 +33,11 @@
       </label>
       <button id="exportar" class="btn contorno" type="button" disabled>Exportar planilha</button>
       <button id="btnAtualizar" class="btn contorno" type="button" hidden>Atualizar planilha</button>
+      <button id="btnLerDashy" class="btn contorno" type="button" hidden>Ler pipeline do Dashy</button>
     </div>
     <p id="infoLista" class="info">Nenhuma planilha importada.</p>
+    <p id="progressoDashy" class="info" hidden></p>
+    <button id="btnPararDashy" class="link link-esquerda" type="button" hidden>Parar a leitura (fica com o que já leu)</button>
   </section>
 
   <section id="numeros" class="numeros" hidden>
@@ -114,6 +117,11 @@
 
     <button id="lnkDiscarDeNovo" class="link" type="button" hidden>Discar este lead de novo</button>
 
+    <div id="caixaDashy" class="caixa-dashy" hidden>
+      <p id="statusDashy"></p>
+      <button id="btnRepetirDashy" class="link link-esquerda" type="button" hidden>Tentar criar a tarefa de novo</button>
+    </div>
+
     <div id="caixaFim" class="caixa-fim" hidden>
       <strong>Etapa concluída!</strong>
       <span id="textoFim">Todos os leads selecionados já foram trabalhados. Exporte a planilha para guardar os registros.</span>
@@ -152,6 +160,16 @@
         <button id="gerarToken" class="btn contorno" type="button">Gerar token</button>
         <p class="info">A senha é enviada só para a Api4Com e não fica salva.</p>
       </details>
+
+      <fieldset id="cfgDashy" class="cfg-dashy" hidden>
+        <legend>Dashy CRM</legend>
+        <label class="linha"><input id="dashyTarefa" type="checkbox">
+          <span>Quando não atender, criar no Dashy a tarefa "Ligação - Nova Tentativa" para o dia seguinte (12:00, 15:00 ou 18:00, o próximo horário)</span>
+        </label>
+        <label>Seletor dos cards do pipeline (opcional; vazio = automático)
+          <input id="dashySeletorCard" type="text" placeholder="automático">
+        </label>
+      </fieldset>
 
       <div class="duplo">
         <button id="salvar" class="btn contorno" type="button">Salvar</button>

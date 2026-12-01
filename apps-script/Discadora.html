@@ -370,6 +370,17 @@ details.login > summary { cursor: pointer; font-size: 13px; }
 .pilula.descartado { background: #4b5563; }
 .pilula.em-ligacao { background: var(--amarelo); color: #3b2f00; }
 .pilula.na-fila { background: #eeeeee; color: #555; }
+
+/* ---------- Dashy CRM ---------- */
+.link-esquerda { margin: 6px 0 0; }
+.caixa-dashy { padding: 10px 14px; border: 1px solid var(--borda); border-radius: 14px; background: #fafafa; font-size: 13px; }
+.caixa-dashy p { margin: 0; }
+.caixa-dashy.ok { border-color: #bbf7d0; background: #f0fdf4; color: var(--verde-escuro); }
+.caixa-dashy.erro { border-color: #fecaca; background: #fef2f2; color: var(--vermelho-escuro); }
+.cfg-dashy { margin: 12px 0; padding: 8px 12px; border: 1px solid var(--borda); border-radius: 14px; }
+.cfg-dashy legend { padding: 0 4px; font-size: 12px; font-weight: 700; color: var(--laranja); }
+.configuracoes label.linha { display: flex; gap: 8px; align-items: flex-start; }
+.configuracoes label.linha input { margin-top: 3px; }
   </style>
 </head>
 <body>
@@ -398,8 +409,11 @@ details.login > summary { cursor: pointer; font-size: 13px; }
       </label>
       <button id="exportar" class="btn contorno" type="button" disabled>Exportar planilha</button>
       <button id="btnAtualizar" class="btn contorno" type="button" hidden>Atualizar planilha</button>
+      <button id="btnLerDashy" class="btn contorno" type="button" hidden>Ler pipeline do Dashy</button>
     </div>
     <p id="infoLista" class="info">Nenhuma planilha importada.</p>
+    <p id="progressoDashy" class="info" hidden></p>
+    <button id="btnPararDashy" class="link link-esquerda" type="button" hidden>Parar a leitura (fica com o que já leu)</button>
   </section>
 
   <section id="numeros" class="numeros" hidden>
@@ -479,6 +493,11 @@ details.login > summary { cursor: pointer; font-size: 13px; }
 
     <button id="lnkDiscarDeNovo" class="link" type="button" hidden>Discar este lead de novo</button>
 
+    <div id="caixaDashy" class="caixa-dashy" hidden>
+      <p id="statusDashy"></p>
+      <button id="btnRepetirDashy" class="link link-esquerda" type="button" hidden>Tentar criar a tarefa de novo</button>
+    </div>
+
     <div id="caixaFim" class="caixa-fim" hidden>
       <strong>Etapa concluída!</strong>
       <span id="textoFim">Todos os leads selecionados já foram trabalhados. Exporte a planilha para guardar os registros.</span>
@@ -517,6 +536,16 @@ details.login > summary { cursor: pointer; font-size: 13px; }
         <button id="gerarToken" class="btn contorno" type="button">Gerar token</button>
         <p class="info">A senha é enviada só para a Api4Com e não fica salva.</p>
       </details>
+
+      <fieldset id="cfgDashy" class="cfg-dashy" hidden>
+        <legend>Dashy CRM</legend>
+        <label class="linha"><input id="dashyTarefa" type="checkbox">
+          <span>Quando não atender, criar no Dashy a tarefa "Ligação - Nova Tentativa" para o dia seguinte (12:00, 15:00 ou 18:00, o próximo horário)</span>
+        </label>
+        <label>Seletor dos cards do pipeline (opcional; vazio = automático)
+          <input id="dashySeletorCard" type="text" placeholder="automático">
+        </label>
+      </fieldset>
 
       <div class="duplo">
         <button id="salvar" class="btn contorno" type="button">Salvar</button>
@@ -881,7 +910,12 @@ const armazenamento = EH_EXTENSAO ? chrome.storage.local : {
 
 // Ramal padrão. O token padrão NÃO fica aqui: no site ele está na variável de
 // ambiente API4COM_TOKEN da Vercel e é usado pela função /api/discar.
-const CONFIG_PADRAO = { ramal: '1204', token: '' };
+const CONFIG_PADRAO = { ramal: '1204', token: '', dashyTarefa: true, dashySeletorCard: '' };
+
+// Dashy CRM (só na extensão): tarefa de nova tentativa quando o lead não atende
+const TITULO_TAREFA_DASHY = 'Ligação - Nova Tentativa';
+const HORARIOS_DASHY = ['12:00', '15:00', '18:00'];
+const ABA_DASHY = /^https:\/\/([^/]+\.)?dashycrm\.com\.br\//;
 // Senha que libera as Configurações (guardada só como SHA-256)
 const HASH_SENHA_CONFIG = 'e68adee72e4d3c421f15cc33523be1c38208e4489b91d5e426503d99c5a7d790';
 const SEM_ETAPA = '(sem etapa)';
@@ -908,7 +942,11 @@ const estado = {
   config: { ...CONFIG_PADRAO },
 };
 // Estado só da tela
-const tela = { discando: false, anotando: false, mensagem: null, tokenNoServidor: false, configLiberada: false };
+const tela = {
+  discando: false, anotando: false, mensagem: null, tokenNoServidor: false, configLiberada: false,
+  dashy: null,          // último aviso da integração com o Dashy { texto, tipo, contato? }
+  lendoDashy: false,    // lendo o pipeline do Dashy
+};
 
 const $ = (id) => document.getElementById(id);
 
@@ -1055,6 +1093,20 @@ function mensagemErroApi4com(status, detalhe = '') {
   return mensagens[status] || `A Api4Com recusou a ligação (HTTP ${status}). ${String(detalhe).slice(0, 200)}`;
 }
 
+// Ramal do dono do token (GET /integrations, gateway "sippulse"), como orienta a Api4Com
+async function ramalPeloToken(token) {
+  try {
+    const r = await fetch(`${API4COM}/integrations?${encodeURIComponent('filter[where][gateway]')}=sippulse`, {
+      headers: { Authorization: token },
+    });
+    if (!r.ok) return '';
+    const lista = await r.json();
+    return Array.isArray(lista) && lista[0]?.metadata?.username ? String(lista[0].metadata.username) : '';
+  } catch {
+    return '';
+  }
+}
+
 // POST /calls: a Api4Com liga para o ramal (o Webphone atende sozinho) e depois para o lead.
 // Uma ligação por vez: a anterior, se ainda estiver ativa, é encerrada antes.
 async function discarPelaApi(numero) {
@@ -1066,14 +1118,25 @@ async function discarPelaApi(numero) {
       const fim = await fetch(`${API4COM}/calls/${encodeURIComponent(estado.ultimaChamada)}/hangup`, { method: 'POST', headers: cabecalhos }).catch(() => null);
       if (fim?.ok) await new Promise((r) => setTimeout(r, 1500));
     }
-    resposta = await fetch(`${API4COM}/calls`, {
+    const ligar = (ext) => fetch(`${API4COM}/calls`, {
       method: 'POST',
       headers: cabecalhos,
       body: JSON.stringify({
-        extension: ramal, caller: ramal, called: numero,
+        extension: ext, caller: ext, called: numero,
         metadata: { gateway: 'discadora-life', callRef: `dl-${Date.now()}` },
       }),
     });
+    resposta = await ligar(ramal);
+    if (resposta.status === 404) {
+      // Ramal não encontrado: ele mudou. Busca o atual pelo token e tenta uma vez de novo.
+      const novo = await ramalPeloToken(token);
+      if (novo && novo !== ramal) {
+        estado.config.ramal = novo;
+        $('ramal').value = novo;
+        await armazenamento.set({ config: estado.config });
+        resposta = await ligar(novo);
+      }
+    }
   } else {
     resposta = await fetch(URL_DISCAR, {
       method: 'POST',
@@ -1175,7 +1238,11 @@ async function registrar(campos) {
 }
 
 async function naoAtendeu() {
-  if (await registrar({ resultado: 'Não atendeu' })) await ligarParaProximo();
+  const contato = contatoAtual();
+  if (!(await registrar({ resultado: 'Não atendeu' }))) return;
+  // A tarefa é criada na aba do Dashy enquanto a Discadora já liga para o próximo
+  if (EH_EXTENSAO && estado.config.dashyTarefa && contato) criarTarefaDashy(contato);
+  await ligarParaProximo();
 }
 
 // Atendeu, Agendou e Descartado abrem a caixa (Agendou também pede a data da reunião)
@@ -1313,6 +1380,131 @@ async function salvar() {
   }
 }
 
+// ---------- Dashy CRM (extensão) ----------
+
+// Dia seguinte, no próximo horário da lista (10:33 -> amanhã 12:00; depois das 18:00 -> amanhã 18:00)
+function proximaTentativa(agora = new Date()) {
+  const minutos = agora.getHours() * 60 + agora.getMinutes();
+  const hora = HORARIOS_DASHY.find((h) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3)) >= minutos) || HORARIOS_DASHY.at(-1);
+  const amanha = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + 1);
+  return { ano: amanha.getFullYear(), mes: amanha.getMonth() + 1, dia: amanha.getDate(), hora };
+}
+
+async function acharAbaDashy() {
+  const [ativa] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (ativa && ABA_DASHY.test(ativa.url || '')) return ativa;
+  const abas = await chrome.tabs.query({ url: 'https://*.dashycrm.com.br/*' });
+  return abas.find((a) => a.windowId === ativa?.windowId) || abas[0] || null;
+}
+
+// Uma ação por vez na aba do Dashy (tarefas em sequência, leitura do pipeline)
+let filaDashy = Promise.resolve();
+function naFilaDoDashy(acao) {
+  const vez = filaDashy.then(acao, acao);
+  filaDashy = vez.catch(() => {});
+  return vez;
+}
+
+let conversaDashy = null; // para poder parar a leitura
+
+// Conversa com o dashy.js na aba. Se a aba foi aberta antes da extensão, injeta o script.
+function conversarComDashy(aba, mensagem, aoProgresso) {
+  return new Promise((ok, falha) => {
+    const tentar = (jaInjetou) => {
+      const porta = chrome.tabs.connect(aba.id, { name: 'discadora-dashy' });
+      let terminou = false;
+      conversaDashy = porta;
+      porta.onMessage.addListener((m) => {
+        if (m.tipo === 'progresso') aoProgresso?.(m);
+        if (m.tipo !== 'fim') return;
+        terminou = true;
+        conversaDashy = null;
+        porta.disconnect();
+        ok(m);
+      });
+      porta.onDisconnect.addListener(async () => {
+        if (terminou) return;
+        conversaDashy = null;
+        const erro = chrome.runtime.lastError?.message || '';
+        if (!jaInjetou && /receiving end|could not establish/i.test(erro)) {
+          try {
+            await chrome.scripting.executeScript({ target: { tabId: aba.id }, files: ['dashy.js'] });
+            tentar(true);
+            return;
+          } catch { /* cai no erro abaixo */ }
+        }
+        falha(new Error('A aba do Dashy não respondeu. Recarregue o Dashy (F5) e tente de novo.'));
+      });
+      porta.postMessage(mensagem);
+    };
+    tentar(false);
+  });
+}
+
+const dataCurta = (q) => `${String(q.dia).padStart(2, '0')}/${String(q.mes).padStart(2, '0')}`;
+
+function criarTarefaDashy(contato) {
+  const quando = proximaTentativa();
+  const nome = contato.nome || telefoneLegivel(contato);
+  tela.dashy = { texto: `Dashy: na fila, tarefa de nova tentativa para ${nome} (${dataCurta(quando)} às ${quando.hora})…` };
+  render();
+  return naFilaDoDashy(async () => {
+    tela.dashy = { texto: `Dashy: criando a tarefa "${TITULO_TAREFA_DASHY}" para ${nome} (${dataCurta(quando)} às ${quando.hora})…` };
+    render();
+    try {
+      const aba = await acharAbaDashy();
+      if (!aba) throw new Error('abra o Dashy (dashycrm.com.br) nesta janela para criar a tarefa.');
+      const r = await conversarComDashy(aba, {
+        tipo: 'criarTarefa',
+        titulo: TITULO_TAREFA_DASHY,
+        lead: { nome: contato.nome, telefone: contato.telefone, numero: contato.numero },
+        quando,
+      });
+      if (!r.ok) throw new Error(r.erro + (r.passo ? ` (passo: ${r.passo})` : ''));
+      contato.tarefaDashy = `${dataCurta(quando)} ${quando.hora}`;
+      tela.dashy = {
+        texto: `Dashy: tarefa "${TITULO_TAREFA_DASHY}" criada para ${nome} em ${dataCurta(quando)} às ${quando.hora}.` +
+          (r.confirmado ? '' : ' Confira no Dashy.'),
+        tipo: 'ok',
+      };
+    } catch (erro) {
+      contato.tarefaDashy = 'erro';
+      tela.dashy = { texto: `Dashy: não consegui criar a tarefa para ${nome}: ${erro.message}`, tipo: 'erro', contato };
+    }
+    await salvar();
+    render();
+  });
+}
+
+async function lerPipelineDashy() {
+  const aba = await acharAbaDashy();
+  if (!aba) {
+    tela.mensagem = { texto: 'Abra o pipeline do Dashy (dashycrm.com.br/pipeline) nesta janela e tente de novo.', tipo: 'erro' };
+    render();
+    return;
+  }
+  tela.lendoDashy = true;
+  $('progressoDashy').textContent = 'Conectando ao Dashy…';
+  render();
+  try {
+    const r = await naFilaDoDashy(() => conversarComDashy(aba, { tipo: 'lerPipeline', seletorCard: estado.config.dashySeletorCard },
+      (m) => { $('progressoDashy').textContent = m.texto; }));
+    if (!r.ok) throw new Error(r.erro);
+    if (!r.leads.length) throw new Error('nenhum lead encontrado no quadro.');
+    // Origem do Dashy vai na coluna Campanha
+    const linhas = [['Nome', 'Telefone', 'Etapa', 'Campanha'], ...r.leads.map((l) => [l.nome, l.telefone, l.etapa, l.origem])];
+    const dados = montarContatos(linhas);
+    Object.assign(estado, dados, { arquivo: `Dashy · pipeline de ${dataHora(Date.now())}${r.parcial ? ' (leitura parcial)' : ''}`, atual: -1, filtroEtapa: '' });
+    Object.assign(tela, { anotando: false, mensagem: { texto: `${dados.contatos.length} leads lidos do pipeline do Dashy.`, tipo: 'ok' } });
+    await salvar();
+  } catch (erro) {
+    tela.mensagem = { texto: 'Não consegui ler o pipeline do Dashy: ' + erro.message, tipo: 'erro' };
+  } finally {
+    tela.lendoDashy = false;
+    render();
+  }
+}
+
 // ---------- Tela ----------
 
 function mostrar(id, visivel) { $(id).hidden = !visivel; }
@@ -1418,6 +1610,21 @@ function render() {
   }
 
   renderTabelas(comLista, indices);
+  renderDashy();
+}
+
+function renderDashy() {
+  if (!EH_EXTENSAO) return;
+  mostrar('btnLerDashy', true);
+  $('btnLerDashy').disabled = tela.lendoDashy;
+  mostrar('progressoDashy', tela.lendoDashy);
+  mostrar('btnPararDashy', tela.lendoDashy);
+  mostrar('caixaDashy', Boolean(tela.dashy));
+  if (tela.dashy) {
+    $('statusDashy').textContent = tela.dashy.texto;
+    $('caixaDashy').className = 'caixa-dashy ' + (tela.dashy.tipo || '');
+  }
+  mostrar('btnRepetirDashy', tela.dashy?.tipo === 'erro' && Boolean(tela.dashy.contato));
 }
 
 // ---------- Tabelas: últimos 10 e próximos 10 ----------
@@ -1522,12 +1729,19 @@ function trancarConfig() {
 }
 
 function lerFormulario() {
-  return { ramal: $('ramal').value.trim(), token: $('token').value.trim() };
+  return {
+    ramal: $('ramal').value.trim(),
+    token: $('token').value.trim(),
+    dashyTarefa: $('dashyTarefa').checked,
+    dashySeletorCard: $('dashySeletorCard').value.trim(),
+  };
 }
 
 function preencherFormulario(c) {
   $('ramal').value = c.ramal;
   $('token').value = c.token;
+  $('dashyTarefa').checked = c.dashyTarefa !== false;
+  $('dashySeletorCard').value = c.dashySeletorCard || '';
 }
 
 async function salvarConfig() {
@@ -1549,9 +1763,20 @@ async function salvarConfig() {
     renderConfig();
     return;
   }
+  const tokenAnterior = estado.config.token;
   estado.config = lerFormulario();
+  let aviso = 'Configurações salvas.';
+  // Na extensão, o ramal é descoberto pelo token (cada colaborador só cola o próprio token)
+  if (EH_EXTENSAO && estado.config.token && estado.config.token !== tokenAnterior) {
+    const ramal = await ramalPeloToken(estado.config.token);
+    if (ramal) {
+      estado.config.ramal = ramal;
+      $('ramal').value = ramal;
+      aviso = `Configurações salvas. Ramal ${ramal} (descoberto pelo token).`;
+    }
+  }
   await armazenamento.set({ config: estado.config });
-  $('statusConfig').textContent = 'Configurações salvas.';
+  $('statusConfig').textContent = aviso;
 }
 
 // Login da Api4Com: devolve o token de acesso (campo "id" da resposta)
@@ -1621,6 +1846,8 @@ async function iniciar() {
     filtroEtapa: salvo.filtroEtapa || '',
     ignoradas: salvo.ignoradas || 0,
     config: {
+      ...CONFIG_PADRAO,
+      ...(salvo.config || {}),
       ramal: salvo.config?.ramal || CONFIG_PADRAO.ramal,
       token: salvo.config?.token || CONFIG_PADRAO.token,
     },
@@ -1666,6 +1893,14 @@ async function iniciar() {
   $('btnDiscarDeNovo').addEventListener('click', discarAtual);
   $('lnkDiscarDeNovo').addEventListener('click', discarAtual);
   $('btnPular').addEventListener('click', pular);
+  if (EH_EXTENSAO) {
+    mostrar('cfgDashy', true);
+    $('btnLerDashy').addEventListener('click', lerPipelineDashy);
+    $('btnPararDashy').addEventListener('click', () => conversaDashy?.postMessage({ tipo: 'cancelar' }));
+    $('btnRepetirDashy').addEventListener('click', () => tela.dashy?.contato && criarTarefaDashy(tela.dashy.contato));
+    $('dashyTarefa').addEventListener('change', salvarConfig);
+    $('dashySeletorCard').addEventListener('change', salvarConfig);
+  }
   $('abrirConfig').addEventListener('click', alternarConfig);
   $('formSenha').addEventListener('submit', conferirSenha);
   $('trancarConfig').addEventListener('click', trancarConfig);

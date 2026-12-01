@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Discadora LIFE",
-  "version": "1.2.0",
-  "description": "Percorre uma planilha de leads e liga pela Api4Com, um contato por vez, quando você clica em Próximo.",
+  "version": "1.4.0",
+  "description": "Percorre os leads (planilha ou pipeline do Dashy) e liga pela Api4Com; quando não atende, agenda a nova tentativa no Dashy.",
   "minimum_chrome_version": "116",
   "action": {
     "default_title": "Abrir a Discadora LIFE"
@@ -22,9 +22,22 @@
     "sidePanel",
     "storage",
     "unlimitedStorage",
-    "clipboardWrite"
+    "clipboardWrite",
+    "scripting"
   ],
   "host_permissions": [
-    "https://api.api4com.com/*"
+    "https://api.api4com.com/*",
+    "https://*.dashycrm.com.br/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.dashycrm.com.br/*"
+      ],
+      "js": [
+        "dashy.js"
+      ],
+      "run_at": "document_idle"
+    }
   ]
 }

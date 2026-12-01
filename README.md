@@ -4,7 +4,7 @@ Painel que percorre a sua planilha de leads, um contato por vez, ligando pela **
 
 - **Planilha Google (recomendado):** a Discadora abre por um link do Google, no celular ou no PC, lê os leads direto da planilha e grava os registros nas colunas ao lado. Ramal e token ficam salvos na sua conta Google.
 - **Site (Vercel):** abre pelo link do site; você importa a planilha (.xlsx/.csv) e exporta com os registros. É de uso pessoal: usa o token guardado na Vercel e o ramal 1204 como padrão. Para a equipe, use a Planilha Google.
-- **Extensão do Chrome/Edge:** igual ao site, mas como painel na lateral do navegador.
+- **Extensão do Chrome/Edge:** painel na lateral do navegador. É a única que conversa com o **Dashy CRM**: lê o pipeline e, quando o lead não atende, cria a tarefa de nova tentativa no Dashy.
 
 **O que ela faz:**
 
@@ -77,6 +77,33 @@ Pronto: cada um liga com o próprio token e ramal, e os registros vão para a pl
 **Quando a Discadora for atualizada:** cole de novo os dois arquivos (passos 3 e 4), salve e vá em **Implantar → Gerenciar implantações →** lápis **→ Versão: Nova versão → Implantar**. O link continua o mesmo.
 
 **Problema comum:** "Não foi possível abrir o arquivo" aparece quando o navegador tem várias contas Google logadas. Abra o link numa janela anônima (ou num perfil) só com a conta dona da planilha.
+
+## Dashy CRM (extensão)
+
+A extensão trabalha **na mesma aba do Dashy em que você já está logado**: o painel da Discadora fica na lateral e as ações acontecem na tela do Dashy. Ela não usa e-mail nem senha do Dashy.
+
+**Ler o pipeline.** Com o pipeline do Dashy aberto (`dashycrm.com.br/pipeline`), clique em **Ler pipeline do Dashy**:
+
+1. A Discadora clica em **"Carregar mais"** em cada coluna até aparecerem todos os leads.
+2. De cada card, lê o **nome**, o **telefone** (dos dados do card), a **origem** (linha "●" do card, que aparece no campo Campanha) e a **etapa** (título da coluna).
+3. Se um card não tiver telefone, ela abre o lead e lê pela ficha.
+
+Depois é só usar a Discadora normalmente: filtro por etapa, contagens, botões de resultado.
+
+**Não atendeu → tarefa de nova tentativa.** Ao clicar em **Não atendeu**, além de ligar para o próximo, a Discadora cria no Dashy a tarefa **"Ligação - Nova Tentativa"** para o **dia seguinte**, no próximo horário entre **12:00, 15:00 e 18:00** (ex.: agora 10:33 → amanhã 12:00; agora 16:00 → amanhã 18:00; depois das 18:00 → amanhã 18:00). O passo a passo na aba do Dashy:
+
+1. Busca o lead na barra de pesquisa do topo (se não achar, no filtro "Buscar lead…" do quadro).
+2. Abre o lead → **Atividade** → **Adicionar tarefa**.
+3. Preenche o título → **Data e hora** → escolhe o dia seguinte no calendário e o horário → **Adicionar**.
+4. Fecha o lead.
+
+Um aviso verde abaixo dos botões confirma a tarefa criada. Se algo falhar, o aviso diz em qual passo e aparece **Tentar criar a tarefa de novo**. As tarefas entram em fila: se você clicar em "Não atendeu" várias vezes seguidas, elas são criadas uma de cada vez. Enquanto a tarefa está sendo criada, evite mexer na aba do Dashy.
+
+**Atendeu, Agendou e Descartar não criam tarefa.** A opção pode ser desligada em **Configurações → Dashy CRM**.
+
+Os caminhos usados (XPath) vieram das telas do Dashy. Se o Dashy mudar a tela, o aviso mostra qual passo não foi encontrado.
+
+**Instalar ou atualizar a extensão:** baixe o repositório (Code → Download ZIP), extraia, e em `chrome://extensions` clique em **Recarregar** na Discadora LIFE (ou **Carregar sem compactação** → pasta `extensao`, na primeira vez). Recarregue também a aba do Dashy (F5). Em **Configurações**, cole o seu token da Api4Com: o ramal é descoberto sozinho.
 
 ## Publicar como site na Vercel
 
@@ -182,4 +209,5 @@ extensao/
   modelo/              modelo da planilha (.xlsx)
   manifest.json        configuração da extensão do Chrome
   background.js        abre o painel ao clicar no ícone da extensão
+  dashy.js             roda na aba do Dashy: lê o pipeline e cria a tarefa de nova tentativa
 ```

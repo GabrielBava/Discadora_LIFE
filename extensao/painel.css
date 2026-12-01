@@ -365,3 +365,14 @@ details.login > summary { cursor: pointer; font-size: 13px; }
 .pilula.descartado { background: #4b5563; }
 .pilula.em-ligacao { background: var(--amarelo); color: #3b2f00; }
 .pilula.na-fila { background: #eeeeee; color: #555; }
+
+/* ---------- Dashy CRM ---------- */
+.link-esquerda { margin: 6px 0 0; }
+.caixa-dashy { padding: 10px 14px; border: 1px solid var(--borda); border-radius: 14px; background: #fafafa; font-size: 13px; }
+.caixa-dashy p { margin: 0; }
+.caixa-dashy.ok { border-color: #bbf7d0; background: #f0fdf4; color: var(--verde-escuro); }
+.caixa-dashy.erro { border-color: #fecaca; background: #fef2f2; color: var(--vermelho-escuro); }
+.cfg-dashy { margin: 12px 0; padding: 8px 12px; border: 1px solid var(--borda); border-radius: 14px; }
+.cfg-dashy legend { padding: 0 4px; font-size: 12px; font-weight: 700; color: var(--laranja); }
+.configuracoes label.linha { display: flex; gap: 8px; align-items: flex-start; }
+.configuracoes label.linha input { margin-top: 3px; }

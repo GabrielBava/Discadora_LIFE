@@ -13,6 +13,8 @@
 // - Extensão do Chrome: importa .xlsx/.csv e chama a Api4Com direto.
 const MODO_GOOGLE = Boolean(globalThis.google?.script?.run);
 const EH_EXTENSAO = !MODO_GOOGLE && Boolean(globalThis.chrome?.runtime?.id);
+// Versão da tela. Na Planilha Google, precisa ser igual ao VERSAO do Codigo.gs.
+const VERSAO = '1.6.0';
 const API4COM = 'https://api.api4com.com/api/v1';
 const URL_DISCAR = '/api/discar'; // só no site; a extensão chama a Api4Com direto
 const URL_LOGIN = EH_EXTENSAO ? `${API4COM}/users/login` : '/api/login';
@@ -449,7 +451,11 @@ async function carregarPlanilhaGoogle() {
     estado.contatos.forEach((c, i) => {
       if (c.numero && c.ligadoEm && !c.resultado && c.ligadoEm >= maisRecente) { estado.atual = i; maisRecente = c.ligadoEm; }
     });
-    tela.mensagem = null;
+    tela.mensagem = r.versao === VERSAO ? null : {
+      texto: `Os dois arquivos do Apps Script estão em versões diferentes (Codigo.gs ${r.versao || 'antigo'} e Discadora.html ${VERSAO}). ` +
+        'Cole os dois de novo e crie uma Nova versão da implantação.',
+      tipo: 'erro',
+    };
   } catch (erro) {
     tela.mensagem = { texto: 'Erro ao ler a planilha: ' + (erro.message || erro), tipo: 'erro' };
   } finally {
@@ -1036,6 +1042,7 @@ async function iniciar() {
     $('ramal').value = '';
     $('ramal').placeholder = 'automático (descoberto pelo token)';
   }
+  $('versao').textContent = `Discadora LIFE v${VERSAO} · ${MODO_GOOGLE ? 'Planilha Google' : EH_EXTENSAO ? 'extensão do Chrome' : 'site'}`;
   render();
   renderConfig();
 

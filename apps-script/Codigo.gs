@@ -25,6 +25,8 @@
  * é encerrada antes. Fora isso, a Discadora não desliga nada.
  */
 
+// Precisa ser igual ao VERSAO do Discadora.html (a tela avisa se não for)
+const VERSAO = '1.6.0';
 const API4COM = 'https://api.api4com.com/api/v1';
 const TITULOS_REGISTRO = {
   ligadoEm: 'Data/hora da ligação', resultado: 'Resultado', anotacao: 'Anotação', agendamento: 'Reunião agendada',
@@ -59,6 +61,7 @@ function lerPlanilha() {
     ramal: config.ramal,
     tokenSalvo: Boolean(config.token),
     ponte: statusPonte(),
+    versao: VERSAO,
   };
 }
 
@@ -231,11 +234,11 @@ function statusPonte() {
 }
 
 function apiPonte_(p) {
-  if (p.acao === 'ping') return { ok: true, discadora: true, ativa: statusPonte().ativa };
+  if (p.acao === 'ping') return { ok: true, discadora: true, versao: VERSAO, ativa: statusPonte().ativa };
   if (p.acao === 'fila') {
     // semDashy: a extensão está ligada, mas o Dashy não está aberto no PC (não pega pedidos)
     PropertiesService.getUserProperties().setProperty('PONTE_SEM_DASHY', p.semDashy ? String(Date.now()) : '');
-    return { ok: true, tarefas: pegarPendentes_(p.max === undefined ? 5 : Number(p.max)) };
+    return { ok: true, ativa: statusPonte().ativa, tarefas: pegarPendentes_(p.max === undefined ? 5 : Number(p.max)) };
   }
   if (p.acao === 'concluir') {
     concluir_(p.id, p.ok === '1', p.msg || '');

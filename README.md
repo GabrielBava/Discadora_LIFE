@@ -26,6 +26,15 @@ Painel que percorre a sua planilha de leads, um contato por vez, ligando pela **
 
 ---
 
+## Implantar de vez (resumo)
+
+1. **Planilha Google:** cole `apps-script/Codigo.gs` e `apps-script/Discadora.html` no Apps Script da planilha, implante como App da Web (Executar como: Eu; Acesso: Somente eu) e salve o token em Configurações. Detalhes em [Planilha Google](#planilha-google-recomendado).
+2. **Extensão no PC:** carregue a pasta `extensao` em `chrome://extensions` (Modo do desenvolvedor → Carregar sem compactação). Abra uma vez o link `/exec` da Discadora nesse Chrome e deixe o Dashy aberto.
+3. **Ponte:** na Discadora do Google, Configurações → marque "Quando não atender, pedir no Dashy a tarefa…". Detalhes em [Ponte: Planilha Google + Dashy](#ponte-planilha-google--dashy).
+4. **Teste:** Configurações → Modo teste → "Ligar" → "Não atendeu" → a tarefa aparece no Dashy em até 30 s e a aba "Fila Dashy" mostra "feita".
+
+O rodapé da Discadora mostra a versão (ex.: `v1.6.0 · Planilha Google`). Se os dois arquivos do Apps Script estiverem em versões diferentes, a Discadora avisa.
+
 ## Planilha Google (recomendado)
 
 Configuração única, uns 5 minutos:

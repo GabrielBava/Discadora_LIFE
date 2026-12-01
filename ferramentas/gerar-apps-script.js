@@ -29,6 +29,14 @@ for (const [de, para] of trocas) {
 }
 html = html.replace('<!DOCTYPE html>\n', '<!DOCTYPE html>\n<!-- ARQUIVO GERADO por ferramentas/gerar-apps-script.js. Não edite: edite extensao/ e gere de novo. -->\n');
 
+// As três versões precisam bater (tela, servidor do Google e extensão)
+const versaoTela = ler('painel.js').match(/const VERSAO = '([^']+)'/)[1];
+const versaoGs = fs.readFileSync(path.join(raiz, 'apps-script', 'Codigo.gs'), 'utf8').match(/const VERSAO = '([^']+)'/)[1];
+const versaoExt = JSON.parse(ler('manifest.json')).version;
+if (versaoTela !== versaoGs || versaoTela !== versaoExt) {
+  throw new Error(`Versões diferentes: painel.js ${versaoTela}, Codigo.gs ${versaoGs}, manifest.json ${versaoExt}`);
+}
+
 const destino = path.join(raiz, 'apps-script', 'Discadora.html');
 fs.writeFileSync(destino, html);
 console.log(`Gerado ${path.relative(raiz, destino)} (${(html.length / 1024).toFixed(0)} KB)`);

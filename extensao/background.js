@@ -28,6 +28,7 @@ chrome.runtime.onMessage.addListener((msg, _remetente, responder) => {
     return true;
   }
   if (msg?.tipo === 'ponte:agora') {
+    ponteDesligadaAte = 0;
     verificarPonte().then(responder);
     return true;
   }
@@ -65,9 +66,11 @@ async function guardarLinkDaPonte(url) {
 }
 
 let verificando = false;
+let ponteDesligadaAte = 0; // ponte desligada na planilha: consulta menos (a cada 5 min)
 
 async function verificarPonte() {
   if (verificando) return { ok: false, motivo: 'ocupada' };
+  if (Date.now() < ponteDesligadaAte) return { ok: false, motivo: 'ponte desligada na planilha' };
   verificando = true;
   const hoje = new Date().toDateString();
   const { config = {}, ponteStatus = {} } = await chrome.storage.local.get(['config', 'ponteStatus']);
@@ -83,6 +86,11 @@ async function verificarPonte() {
     }
     const r = await chamarPlanilha(config.ponteUrl, { acao: 'fila', max: 5 });
     if (!r.ok) throw new Error(r.erro || 'a Discadora do Google recusou o pedido.');
+    ponteDesligadaAte = r.ativa === false && !r.tarefas.length ? Date.now() + 5 * 60000 : 0;
+    if (r.ativa === false && !r.tarefas.length) {
+      status.mensagem = 'ponte desligada na Discadora do Google';
+      return { ok: true, tarefas: 0 };
+    }
     if (!r.tarefas.length) {
       status.mensagem = 'nenhuma tarefa na fila';
       return { ok: true, tarefas: 0 };

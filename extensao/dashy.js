@@ -3,6 +3,8 @@
 // "discadora-dashy":
 //  - criarTarefa: procura o lead na barra de pesquisa, abre Atividade → Adicionar tarefa,
 //    preenche o título, escolhe o dia e o horário e clica em Adicionar;
+//  - criarNota: procura o lead, abre Atividade e registra uma nota (título + texto), usada
+//    em Atendeu, Agendou, Descartou e no WhatsApp enviado;
 //  - lerPipeline: clica em "Carregar mais" até aparecerem todos os leads e lê, de cada card,
 //    nome, telefone, origem (linha "●") e etapa (título da coluna). Só abre o lead quando o
 //    telefone não está no card.
@@ -320,6 +322,78 @@
     return { ok: true, confirmado };
   }
 
+  // ---------- Criar uma nota (atividade) ----------
+
+  // Escreve num campo de texto comum ou num editor (contenteditable)
+  function preencher(campo, texto) {
+    if (campo instanceof HTMLInputElement || campo instanceof HTMLTextAreaElement) {
+      digitar(campo, texto);
+      return;
+    }
+    campo.focus();
+    const sel = window.getSelection();
+    sel.selectAllChildren(campo);
+    if (!document.execCommand('insertText', false, texto)) {
+      campo.textContent = texto;
+      campo.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: texto }));
+    }
+  }
+
+  const camposDeTexto = (raiz) => [...(raiz || document).querySelectorAll('textarea, [contenteditable="true"], [contenteditable=""]')].filter(visivel);
+
+  // xp (opcional, das Configurações): { botao, titulo, campo, salvar } — XPaths da tela de nota
+  async function criarNota({ lead, titulo, texto, xp = {} }) {
+    const busca = await abrirPelaBusca(lead);
+    const gaveta = () => porXPath(XP.gaveta);
+    const porXp = (x) => (x ? seVisivel(porXPath(x)) : null);
+
+    // 1) Atividade
+    const aba = await esperar(() => seVisivel(porXPath(XP.atividade)) || botaoPorTexto(gaveta(), /^atividades?$/i), 4000);
+    if (!aba) throw new ErroPasso('atividade', 'Não achei a aba "Atividade" do lead no Dashy.');
+    clicar(aba);
+    await pausa(300);
+
+    // 2) Onde escrever: o campo informado, um campo de nota já aberto, ou o botão de nova nota
+    const entradasAntes = new Set(document.querySelectorAll('input'));
+    let campo = porXp(xp.campo) || camposDeTexto(gaveta()).find((c) => /nota|anota|coment|escrev|registr|observ/i.test(`${c.placeholder || ''} ${c.getAttribute('aria-label') || ''} ${c.dataset?.placeholder || ''}`));
+    if (!campo) {
+      // "Nota"/"Adicionar nota"; "atividade" só com verbo (a aba se chama "Atividade")
+      const botao = porXp(xp.botao) ||
+        botaoPorTexto(gaveta(), /^(\+\s*)?((adicionar|nova|registrar|criar)\s+)?(nota|anota[cç][aã]o)$/i) ||
+        botaoPorTexto(gaveta(), /^(\+\s*)?(adicionar|nova|registrar|criar)\s+atividade$/i);
+      if (!botao) throw new ErroPasso('nota', 'Não achei o botão de nova nota na aba Atividade. Informe os XPaths da nota em Configurações → Dashy CRM.');
+      clicar(botao);
+      campo = await esperar(() => porXp(xp.campo) || camposDeTexto(gaveta())[0], 4000);
+    }
+    if (!campo) throw new ErroPasso('nota', 'O campo de texto da nota não apareceu. Informe os XPaths da nota em Configurações → Dashy CRM.');
+
+    // 3) Título (se a nota tiver campo próprio) e texto
+    const bloco = campo.closest('form') || campo.parentElement;
+    const campoTitulo = porXp(xp.titulo) ||
+      [...(bloco.parentElement || bloco).querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio])')]
+        .find((i) => visivel(i) && !entradasAntes.has(i));
+    if (campoTitulo) {
+      digitar(campoTitulo, titulo);
+      preencher(campo, texto);
+    } else {
+      preencher(campo, `${titulo}\n\n${texto}`);
+    }
+
+    // 4) Salvar
+    const salvar = porXp(xp.salvar) ||
+      botaoPorTexto(bloco, /^(salvar|adicionar|registrar|publicar|enviar|criar)(\s+nota)?$/i) ||
+      botaoPorTexto(bloco.parentElement, /^(salvar|adicionar|registrar|publicar|enviar|criar)(\s+nota)?$/i);
+    if (!salvar) throw new ErroPasso('salvar nota', 'Não achei o botão de salvar a nota. Informe os XPaths da nota em Configurações → Dashy CRM.');
+    clicar(salvar);
+    const primeiraLinha = String(texto || titulo).split('\n')[0].slice(0, 40);
+    const confirmado = Boolean(await esperar(() => !campo.isConnected || !visivel(campo) ||
+      (('value' in campo ? campo.value : campo.textContent) === '' && semAcento(gaveta()?.textContent).includes(semAcento(primeiraLinha))), 4000));
+
+    await fecharGaveta();
+    digitar(busca, '');
+    return { ok: true, confirmado };
+  }
+
   // ---------- Ler o pipeline ----------
 
   const area = () => porXPath('/html/body/div/div/div[2]') || document.body;
@@ -440,12 +514,12 @@
     let cancelado = false;
     porta.onMessage.addListener((msg) => {
       if (msg.tipo === 'cancelar') { cancelado = true; return; }
-      if (msg.tipo !== 'criarTarefa' && msg.tipo !== 'lerPipeline') return;
+      if (!['criarTarefa', 'criarNota', 'lerPipeline'].includes(msg.tipo)) return;
       fila = fila.then(async () => {
         try {
-          const resultado = msg.tipo === 'criarTarefa'
-            ? await criarTarefa(msg)
-            : { ok: true, ...(await lerPipeline(msg, porta, () => cancelado)) };
+          const resultado = msg.tipo === 'criarTarefa' ? await criarTarefa(msg)
+            : msg.tipo === 'criarNota' ? await criarNota(msg)
+              : { ok: true, ...(await lerPipeline(msg, porta, () => cancelado)) };
           porta.postMessage({ tipo: 'fim', ...resultado });
         } catch (erro) {
           try { porta.postMessage({ tipo: 'fim', ok: false, passo: erro.passo || '', erro: erro.message }); } catch { /* painel fechado */ }

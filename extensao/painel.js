@@ -14,7 +14,7 @@
 const MODO_GOOGLE = Boolean(globalThis.google?.script?.run);
 const EH_EXTENSAO = !MODO_GOOGLE && Boolean(globalThis.chrome?.runtime?.id);
 // Versão da tela. Na Planilha Google, precisa ser igual ao VERSAO do Codigo.gs.
-const VERSAO = '1.6.0';
+const VERSAO = '1.7.0';
 const API4COM = 'https://api.api4com.com/api/v1';
 const URL_DISCAR = '/api/discar'; // só no site; a extensão chama a Api4Com direto
 const URL_LOGIN = EH_EXTENSAO ? `${API4COM}/users/login` : '/api/login';
@@ -43,11 +43,25 @@ const armazenamento = EH_EXTENSAO ? chrome.storage.local : {
 
 // Ramal padrão. O token padrão NÃO fica aqui: no site ele está na variável de
 // ambiente API4COM_TOKEN da Vercel e é usado pela função /api/discar.
-const CONFIG_PADRAO = { ramal: '1204', token: '', dashyTarefa: true, dashySeletorCard: '', modoTeste: false, ponteUrl: '' };
+const CONFIG_PADRAO = {
+  ramal: '1204', token: '', dashyTarefa: true, dashySeletorCard: '', modoTeste: false, ponteUrl: '',
+  dashyXpNota: {}, consultor: '', modelosWhatsapp: null,
+};
 
 // Dashy CRM (só na extensão): tarefa de nova tentativa quando o lead não atende
 const TITULO_TAREFA_DASHY = 'Ligação - Nova Tentativa';
 const HORARIOS_DASHY = ['12:00', '15:00', '18:00'];
+const TITULO_MENSAGEM_DASHY = 'Nova mensagem encaminhada';
+const TITULOS_NOTA = { Atendeu: 'Atendeu', Agendou: 'Agendou', Descartado: 'Descartou' };
+
+// Modelos de WhatsApp (editáveis em Configurações). {primeiro_nome} {nome} {consultor} {etapa} {campanha}
+const MODELOS_WPP = [
+  ['salvar', 'Salvar contato', 'Oi, {primeiro_nome}! Aqui é {consultor}, do Grupo Life Brasil. Salva meu contato para a gente conversar por aqui. 😊'],
+  ['primeiro', 'Primeiro contato', 'Olá, {primeiro_nome}, tudo bem? Sou {consultor}, do Grupo Life Brasil. Vi seu interesse em {campanha} e tentei te ligar agora há pouco. Qual o melhor horário para conversarmos?'],
+  ['reativacao', 'Reativação', 'Oi, {primeiro_nome}! {consultor} do Grupo Life Brasil aqui. Faz um tempo que falamos sobre {campanha}. Ainda faz sentido para você? Posso te ligar hoje?'],
+  ['v1', 'V1 (reunião)', 'Oi, {primeiro_nome}! Tentei te ligar para falarmos da nossa reunião. Qual o melhor horário para conversarmos rapidinho?'],
+  ['cadencia', 'Cadência', 'Oi, {primeiro_nome}, tudo bem? Tentei falar com você por telefone. Quando puder, me responde por aqui que eu te ligo no melhor horário.'],
+];
 // (acharAbaDashy, conversarComDashy e conversaDashy ficam em dashy-conexao.js)
 // Senha que libera as Configurações (guardada só como SHA-256)
 const HASH_SENHA_CONFIG = 'e68adee72e4d3c421f15cc33523be1c38208e4489b91d5e426503d99c5a7d790';
@@ -76,6 +90,7 @@ const estado = {
 };
 // Estado só da tela
 const tela = {
+  wpp: false,           // caixa do WhatsApp aberta
   discando: false, anotando: false, mensagem: null, tokenNoServidor: false, configLiberada: false,
   dashy: null,          // último aviso da integração com o Dashy { texto, tipo, contato? }
   ponte: null,          // Planilha Google: situação da ponte com o Dashy (feita pela extensão no PC)
@@ -378,9 +393,8 @@ async function registrar(campos) {
 async function naoAtendeu() {
   const contato = contatoAtual();
   if (!(await registrar({ resultado: 'Não atendeu' }))) return;
-  // A tarefa é criada na aba do Dashy enquanto a Discadora já liga para o próximo
-  if (EH_EXTENSAO && estado.config.dashyTarefa && contato) criarTarefaDashy(contato);
-  if (MODO_GOOGLE && tela.ponte?.ativa && contato) pedirTarefaPelaPonte(contato);
+  // A tarefa é criada no Dashy enquanto a Discadora já liga para o próximo
+  registrarNoDashy(contato, { tipo: 'tarefa', titulo: TITULO_TAREFA_DASHY, quando: proximaTentativa() });
   await ligarParaProximo();
 }
 
@@ -409,6 +423,7 @@ function paraCampoDataHora(ms) {
 
 async function salvarAnotacao(ligarDepois) {
   const modo = tela.anotando;
+  const contato = contatoAtual();
   const campos = { resultado: modo, anotacao: $('anotacao').value.trim() };
   if (modo === 'Agendou') {
     const quando = $('agendamento').value ? new Date($('agendamento').value) : null;
@@ -421,8 +436,93 @@ async function salvarAnotacao(ligarDepois) {
     campos.agendamento = quando.getTime();
   }
   if (!(await registrar(campos))) return;
+  // Nota no Dashy: título (Atendeu/Agendou/Descartou) e o texto da anotação
+  const linhas = [];
+  if (campos.agendamento) {
+    const d = new Date(campos.agendamento);
+    const dois = (n) => String(n).padStart(2, '0');
+    linhas.push(`Reunião agendada para ${dois(d.getDate())}/${dois(d.getMonth() + 1)}/${d.getFullYear()} às ${dois(d.getHours())}:${dois(d.getMinutes())}.`);
+  }
+  if (campos.anotacao) linhas.push(campos.anotacao);
+  registrarNoDashy(contato, { tipo: 'nota', titulo: TITULOS_NOTA[modo], texto: linhas.join('\n') || '(sem anotação)' });
   if (ligarDepois) await ligarParaProximo();
   else render();
+}
+
+// ---------- WhatsApp ----------
+
+function modelosWhatsapp() {
+  const salvos = estado.config.modelosWhatsapp || {};
+  return MODELOS_WPP.map(([chave, rotulo, texto]) => [chave, rotulo, salvos[chave] || texto]);
+}
+
+function modeloSugerido(c) {
+  const etapa = semAcento(c.etapa);
+  if (/\bv\d|reuni/.test(etapa)) return 'v1';
+  if (/cadenc/.test(etapa)) return 'cadencia';
+  if (/reativ/.test(etapa) || /reativ/.test(semAcento(c.campanha))) return 'reativacao';
+  return 'primeiro';
+}
+
+function preencherModelo(texto, c) {
+  const nome = (c.nome || '').trim();
+  const valores = {
+    primeiro_nome: nome.split(/\s+/)[0] || '', nome, consultor: estado.config.consultor || '',
+    etapa: c.etapa || '', campanha: c.campanha || 'nossas soluções',
+  };
+  return texto.replace(/\{(primeiro_nome|nome|consultor|etapa|campanha)\}/g, (_, k) => valores[k]);
+}
+
+function abrirWhatsapp() {
+  const contato = contatoAtual();
+  if (!contato) return;
+  const modelos = modelosWhatsapp();
+  $('modeloWpp').replaceChildren(...modelos.map(([chave, rotulo]) => new Option(rotulo, chave)));
+  $('modeloWpp').value = modeloSugerido(contato);
+  $('textoWpp').value = preencherModelo(modelos.find(([k]) => k === $('modeloWpp').value)[2], contato);
+  const dashy = (EH_EXTENSAO && estado.config.dashyTarefa) || (MODO_GOOGLE && tela.ponte?.ativa);
+  $('infoWpp').textContent = dashy
+    ? `Ao enviar: abre o WhatsApp com a mensagem e registra no Dashy a tarefa "${TITULO_MENSAGEM_DASHY}" (${quandoTexto(proximaTentativa())}) e a mensagem como nota.`
+    : 'Ao enviar: abre o WhatsApp com a mensagem.';
+  tela.wpp = true;
+  tela.anotando = false;
+  render();
+}
+
+function trocarModeloWhatsapp() {
+  const contato = contatoAtual();
+  const modelo = modelosWhatsapp().find(([k]) => k === $('modeloWpp').value);
+  if (contato && modelo) $('textoWpp').value = preencherModelo(modelo[2], contato);
+}
+
+async function enviarWhatsapp() {
+  const contato = contatoAtual();
+  const mensagem = $('textoWpp').value.trim();
+  if (!contato || !mensagem) return;
+  const numero = numeroInternacional(contato.numero).replace('+', '');
+  window.open(`https://wa.me/${numero}?text=${encodeURIComponent(mensagem)}`, '_blank', 'noopener');
+  const rotulo = $('modeloWpp').selectedOptions[0]?.textContent || '';
+  tela.wpp = false;
+  tela.mensagem = { texto: `WhatsApp aberto para ${contato.nome || telefoneLegivel(contato)}. Depois, registre o resultado da ligação.`, tipo: 'ok' };
+  render();
+  // Tarefa e nota no Dashy (na Planilha Google, um pedido depois do outro)
+  const tarefa = registrarNoDashy(contato, { tipo: 'tarefa', titulo: TITULO_MENSAGEM_DASHY, quando: proximaTentativa() });
+  if (MODO_GOOGLE) await tarefa;
+  registrarNoDashy(contato, { tipo: 'nota', titulo: 'WhatsApp enviado', texto: `Modelo: ${rotulo}\n\n${mensagem}` });
+}
+
+// ---------- Escolher o lead na lista ----------
+
+// Liga para o lead escolhido; depois a fila continua normal
+async function ligarPara(indice) {
+  const contato = estado.contatos[indice];
+  if (!contato || tela.discando) return;
+  contato.resultado = ''; // ligar de novo para quem já tinha resultado
+  estado.atual = indice;
+  Object.assign(tela, { anotando: false, wpp: false, mensagem: null });
+  await salvar();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  await discarAtual();
 }
 
 async function pular() {
@@ -444,6 +544,9 @@ async function carregarPlanilhaGoogle() {
     tela.tokenNoServidor = r.tokenSalvo;
     tela.ponte = r.ponte || null;
     $('dashyTarefa').checked = Boolean(r.ponte?.ativa);
+    estado.config.consultor = r.consultor || '';
+    estado.config.modelosWhatsapp = r.modelosWhatsapp || null;
+    preencherModelosNoFormulario(estado.config);
     tela.dashy = avisoPonte(tela.ponte);
     // Lead em andamento = o último que foi ligado e ainda não tem resultado
     estado.atual = -1;
@@ -546,52 +649,70 @@ function naFilaDoDashy(acao) {
 
 const dataCurta = (q) => `${String(q.dia).padStart(2, '0')}/${String(q.mes).padStart(2, '0')}`;
 
-function criarTarefaDashy(contato) {
-  const quando = proximaTentativa();
+// acao = { tipo: 'tarefa', titulo, quando }  ou  { tipo: 'nota', titulo, texto }
+const quandoTexto = (q) => `${dataCurta(q)} às ${q.hora}`;
+
+// Extensão: executa direto na aba do Dashy (uma de cada vez)
+function acaoDashy(contato, acao) {
   const nome = contato.nome || telefoneLegivel(contato);
-  tela.dashy = { texto: `Dashy: na fila, tarefa de nova tentativa para ${nome} (${dataCurta(quando)} às ${quando.hora})…` };
+  const oQue = acao.tipo === 'nota' ? `a nota "${acao.titulo}"` : `a tarefa "${acao.titulo}" (${quandoTexto(acao.quando)})`;
+  tela.dashy = { texto: `Dashy: na fila, ${oQue} para ${nome}…` };
   render();
   return naFilaDoDashy(async () => {
-    tela.dashy = { texto: `Dashy: criando a tarefa "${TITULO_TAREFA_DASHY}" para ${nome} (${dataCurta(quando)} às ${quando.hora})…` };
+    tela.dashy = { texto: `Dashy: criando ${oQue} para ${nome}…` };
     render();
     try {
       const aba = await acharAbaDashy();
-      if (!aba) throw new Error('abra o Dashy (dashycrm.com.br) nesta janela para criar a tarefa.');
-      const r = await conversarComDashy(aba, {
-        tipo: 'criarTarefa',
-        titulo: TITULO_TAREFA_DASHY,
-        lead: { nome: contato.nome, telefone: contato.telefone, numero: contato.numero },
-        quando,
-      });
+      if (!aba) throw new Error('abra o Dashy (dashycrm.com.br) nesta janela.');
+      const lead = { nome: contato.nome, telefone: contato.telefone, numero: contato.numero };
+      const r = await conversarComDashy(aba, acao.tipo === 'nota'
+        ? { tipo: 'criarNota', titulo: acao.titulo, texto: acao.texto, lead, xp: estado.config.dashyXpNota || {} }
+        : { tipo: 'criarTarefa', titulo: acao.titulo, lead, quando: acao.quando });
       if (!r.ok) throw new Error(r.erro + (r.passo ? ` (passo: ${r.passo})` : ''));
-      contato.tarefaDashy = `${dataCurta(quando)} ${quando.hora}`;
+      if (acao.tipo === 'tarefa') contato.tarefaDashy = `${dataCurta(acao.quando)} ${acao.quando.hora}`;
       tela.dashy = {
-        texto: `Dashy: tarefa "${TITULO_TAREFA_DASHY}" criada para ${nome} em ${dataCurta(quando)} às ${quando.hora}.` +
+        texto: (acao.tipo === 'nota'
+          ? `Dashy: nota "${acao.titulo}" registrada para ${nome}.`
+          : `Dashy: tarefa "${acao.titulo}" criada para ${nome} em ${quandoTexto(acao.quando)}.`) +
           (r.confirmado ? '' : ' Confira no Dashy.'),
         tipo: 'ok',
       };
     } catch (erro) {
-      contato.tarefaDashy = 'erro';
-      tela.dashy = { texto: `Dashy: não consegui criar a tarefa para ${nome}: ${erro.message}`, tipo: 'erro', contato };
+      tela.dashy = { texto: `Dashy: não consegui criar ${oQue} para ${nome}: ${erro.message}`, tipo: 'erro', contato, acao };
     }
     await salvar();
     render();
   });
 }
 
-// Planilha Google: o pedido vai para a aba "Fila Dashy"; a extensão no PC cria a tarefa
-async function pedirTarefaPelaPonte(contato) {
-  const quando = proximaTentativa();
+function criarTarefaDashy(contato) {
+  return acaoDashy(contato, { tipo: 'tarefa', titulo: TITULO_TAREFA_DASHY, quando: proximaTentativa() });
+}
+
+// Planilha Google: o pedido vai para a aba "Fila Dashy"; a extensão no PC executa
+async function pedirPelaPonte(contato, acao) {
   const nome = contato.nome || telefoneLegivel(contato);
   try {
-    const r = await servidor('pedirTarefaDashy', { nome: contato.nome, telefone: contato.telefone }, quando);
+    const r = await servidor('pedirAcaoDashy', { nome: contato.nome, telefone: contato.telefone }, acao);
     if (r.pedida) {
-      tela.dashy = { texto: `Dashy: tarefa de nova tentativa pedida para ${nome} (${dataCurta(quando)} às ${quando.hora}). A extensão no PC cria em até 30 s.` };
+      tela.dashy = {
+        texto: acao.tipo === 'nota'
+          ? `Dashy: nota "${acao.titulo}" pedida para ${nome}. A extensão no PC registra em até 30 s.`
+          : `Dashy: tarefa "${acao.titulo}" pedida para ${nome} (${quandoTexto(acao.quando)}). A extensão no PC cria em até 30 s.`,
+      };
     }
   } catch (erro) {
-    tela.dashy = { texto: `Dashy: não consegui pedir a tarefa para ${nome}: ${erro.message || erro}`, tipo: 'erro' };
+    tela.dashy = { texto: `Dashy: não consegui fazer o pedido para ${nome}: ${erro.message || erro}`, tipo: 'erro' };
   }
   render();
+}
+
+// Registra no Dashy pelo caminho disponível (extensão direto, ou ponte da Planilha Google)
+function registrarNoDashy(contato, acao) {
+  if (!contato) return null;
+  if (EH_EXTENSAO && estado.config.dashyTarefa) return acaoDashy(contato, acao);
+  if (MODO_GOOGLE && tela.ponte?.ativa) return pedirPelaPonte(contato, acao);
+  return null;
 }
 
 // Avisos da ponte (Planilha Google)
@@ -754,18 +875,65 @@ function render() {
   // Os botões de atendimento aparecem sempre que há um lead na tela sem resultado,
   // inclusive quando a ligação deu erro (ex.: para descartar um número inválido)
   const pendente = emLigacao || semDisparo;
-  mostrar('caixaResultado', pendente && !tela.anotando);
-  mostrar('caixaAnotacao', pendente && tela.anotando);
+  if (!pendente) tela.wpp = false;
+  mostrar('caixaResultado', pendente && !tela.anotando && !tela.wpp);
+  mostrar('caixaAnotacao', pendente && tela.anotando && !tela.wpp);
+  mostrar('caixaWhatsapp', pendente && tela.wpp);
   mostrar('lnkDiscarDeNovo', emLigacao && !tela.anotando);
   mostrar('caixaErro', semDisparo && !tela.discando && !tela.anotando);
   mostrar('caixaFim', acabou);
 
-  for (const id of ['btnIniciar', 'btnNaoAtendeu', 'btnAtendeu', 'btnAgendou', 'btnDescartar', 'btnDiscarDeNovo', 'btnPular', 'lnkDiscarDeNovo']) {
+  for (const id of ['btnIniciar', 'btnNaoAtendeu', 'btnAtendeu', 'btnAgendou', 'btnDescartar', 'btnWhatsapp', 'btnDiscarDeNovo', 'btnPular', 'lnkDiscarDeNovo']) {
     $(id).disabled = tela.discando;
   }
 
   renderTabelas(comLista, indices);
+  renderLista(comLista, indices);
   renderDashy();
+}
+
+const ICONE_TELEFONE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>';
+
+// Lista de todos os leads da etapa, com busca e o telefone para ligar
+function renderLista(comLista, indices) {
+  mostrar('listaLeads', comLista);
+  if (!comLista) return;
+  const termo = semAcento($('buscaLista').value);
+  const digitosBusca = $('buscaLista').value.replace(/\D/g, '');
+  const achados = indices.filter((i) => {
+    const c = estado.contatos[i];
+    if (!termo) return true;
+    return semAcento(c.nome).includes(termo) || (digitosBusca.length >= 3 && c.numero.includes(digitosBusca));
+  });
+  const mostrados = achados.slice(0, 300);
+  $('contaLista').textContent = achados.length > mostrados.length
+    ? `${mostrados.length} de ${achados.length} (use a busca)` : plural(achados.length, 'lead', 'leads');
+  $('itensLista').replaceChildren(...mostrados.map((i) => {
+    const c = estado.contatos[i];
+    const li = document.createElement('li');
+    if (i === estado.atual) li.className = 'atual';
+    const dados = document.createElement('div');
+    dados.className = 'dados-lead';
+    const nome = document.createElement('strong');
+    nome.textContent = c.nome || '—';
+    const info = document.createElement('small');
+    info.textContent = `${telefoneLegivel(c)} · ${etapaDe(c)}`;
+    dados.append(nome, info);
+    const status = c.resultado || (ligado(c) ? 'Em ligação' : 'Na fila');
+    const pilula = document.createElement('span');
+    pilula.className = 'pilula ' + (CLASSE_STATUS[status] || '');
+    pilula.textContent = status;
+    const botao = document.createElement('button');
+    botao.type = 'button';
+    botao.className = 'ligar-lead';
+    botao.title = `Ligar para ${c.nome || telefoneLegivel(c)}`;
+    botao.setAttribute('aria-label', botao.title);
+    botao.dataset.indice = i;
+    botao.disabled = tela.discando;
+    botao.innerHTML = ICONE_TELEFONE;
+    li.append(dados, pilula, botao);
+    return li;
+  }));
 }
 
 // Extensão: situação da ponte com a Planilha Google (gravada pelo background.js)
@@ -799,7 +967,7 @@ function renderDashy() {
     $('statusDashy').textContent = tela.dashy.texto;
     $('caixaDashy').className = 'caixa-dashy ' + (tela.dashy.tipo || '');
   }
-  mostrar('btnRepetirDashy', tela.dashy?.tipo === 'erro' && Boolean(tela.dashy.contato));
+  mostrar('btnRepetirDashy', tela.dashy?.tipo === 'erro' && Boolean(tela.dashy.contato && tela.dashy.acao));
 }
 
 // ---------- Tabelas: últimos 10 e próximos 10 ----------
@@ -911,6 +1079,12 @@ function lerFormulario() {
     dashySeletorCard: $('dashySeletorCard').value.trim(),
     modoTeste: $('modoTeste').checked,
     ponteUrl: $('ponteUrl').value.trim(),
+    dashyXpNota: {
+      botao: $('xpNotaBotao').value.trim(), titulo: $('xpNotaTitulo').value.trim(),
+      campo: $('xpNotaCampo').value.trim(), salvar: $('xpNotaSalvar').value.trim(),
+    },
+    consultor: $('consultor').value.trim(),
+    modelosWhatsapp: Object.fromEntries(MODELOS_WPP.map(([chave]) => [chave, $('modelo_' + chave).value.trim()])),
   };
 }
 
@@ -921,6 +1095,30 @@ function preencherFormulario(c) {
   $('dashySeletorCard').value = c.dashySeletorCard || '';
   $('modoTeste').checked = Boolean(c.modoTeste);
   $('ponteUrl').value = c.ponteUrl || '';
+  const xp = c.dashyXpNota || {};
+  $('xpNotaBotao').value = xp.botao || '';
+  $('xpNotaTitulo').value = xp.titulo || '';
+  $('xpNotaCampo').value = xp.campo || '';
+  $('xpNotaSalvar').value = xp.salvar || '';
+  preencherModelosNoFormulario(c);
+}
+
+// Campos dos modelos de WhatsApp nas Configurações
+function preencherModelosNoFormulario(c) {
+  $('consultor').value = c.consultor || '';
+  const salvos = c.modelosWhatsapp || {};
+  if (!$('camposModelos').children.length) {
+    $('camposModelos').replaceChildren(...MODELOS_WPP.map(([chave, rotulo]) => {
+      const label = document.createElement('label');
+      label.textContent = rotulo;
+      const area = document.createElement('textarea');
+      area.id = 'modelo_' + chave;
+      area.rows = 3;
+      label.append(area);
+      return label;
+    }));
+  }
+  for (const [chave, , texto] of MODELOS_WPP) $('modelo_' + chave).value = salvos[chave] || texto;
 }
 
 async function salvarConfig() {
@@ -928,7 +1126,10 @@ async function salvarConfig() {
   if (MODO_GOOGLE) {
     // Ramal e token ficam na conta Google (valem no celular e no PC); o token não volta para a tela
     try {
-      const r = await servidor('salvarConfig', lerFormulario());
+      const formulario = lerFormulario();
+      const r = await servidor('salvarConfig', formulario);
+      estado.config.consultor = formulario.consultor;
+      estado.config.modelosWhatsapp = formulario.modelosWhatsapp;
       estado.config.ramal = r.ramal;
       $('ramal').value = r.ramal || '';
       tela.tokenNoServidor = r.tokenSalvo;
@@ -1068,6 +1269,15 @@ async function iniciar() {
   $('btnAtendeu').addEventListener('click', () => abrirAnotacao('Atendeu'));
   $('btnAgendou').addEventListener('click', () => abrirAnotacao('Agendou'));
   $('btnDescartar').addEventListener('click', () => abrirAnotacao('Descartado'));
+  $('btnWhatsapp').addEventListener('click', abrirWhatsapp);
+  $('modeloWpp').addEventListener('change', trocarModeloWhatsapp);
+  $('btnEnviarWpp').addEventListener('click', enviarWhatsapp);
+  $('btnVoltarWpp').addEventListener('click', () => { tela.wpp = false; render(); });
+  $('buscaLista').addEventListener('input', () => render());
+  $('itensLista').addEventListener('click', (e) => {
+    const botao = e.target.closest('.ligar-lead');
+    if (botao) ligarPara(Number(botao.dataset.indice));
+  });
   $('btnSalvarProximo').addEventListener('click', () => salvarAnotacao(true));
   $('btnSoSalvar').addEventListener('click', () => salvarAnotacao(false));
   $('btnCancelarAnotacao').addEventListener('click', () => { tela.anotando = false; render(); });
@@ -1101,7 +1311,7 @@ async function iniciar() {
     $('ponteUrl').addEventListener('change', async () => { await salvarConfig(); chrome.runtime.sendMessage({ tipo: 'ponte:agora' }).catch(() => {}); });
     $('btnLerDashy').addEventListener('click', lerPipelineDashy);
     $('btnPararDashy').addEventListener('click', () => conversaDashy?.postMessage({ tipo: 'cancelar' }));
-    $('btnRepetirDashy').addEventListener('click', () => tela.dashy?.contato && criarTarefaDashy(tela.dashy.contato));
+    $('btnRepetirDashy').addEventListener('click', () => tela.dashy?.contato && acaoDashy(tela.dashy.contato, tela.dashy.acao));
     $('dashyTarefa').addEventListener('change', salvarConfig);
     $('dashySeletorCard').addEventListener('change', salvarConfig);
     $('modoTeste').addEventListener('change', async () => { await salvarConfig(); render(); });

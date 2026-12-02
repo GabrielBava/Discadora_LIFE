@@ -217,7 +217,7 @@ body {
 .status.erro::before { background: var(--vermelho); }
 
 /* ---------- Botões de resultado (uma linha com quatro) ---------- */
-.quatro { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.quatro { display: grid; grid-template-columns: repeat(4, 1fr) 40px; gap: 6px; }
 .btn.res {
   flex-direction: column;
   gap: 3px;
@@ -367,6 +367,43 @@ details.login > summary { cursor: pointer; font-size: 13px; }
 .pilula.na-fila { background: #eeeeee; color: #555; }
 
 .versao { margin: 22px 0 0; text-align: center; font-size: 11px; color: #a3a3a3; }
+
+/* ---------- WhatsApp ---------- */
+.btn.res-wpp { padding: 0; min-height: 64px; background: #fff; border-color: #25d366; }
+.btn.res-wpp svg { width: 22px; height: 22px; fill: none; stroke: #128c4a; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.btn.res-wpp:hover { background: #f0fdf4; }
+.btn.principal.botao-wpp { background: linear-gradient(90deg, #128c4a 0%, #25d366 100%); box-shadow: 0 10px 22px rgba(18, 140, 74, 0.28); }
+#caixaWhatsapp select, #caixaWhatsapp textarea {
+  display: block; width: 100%; margin-top: 6px; padding: 10px 12px; border: 2px solid var(--borda); border-radius: 14px;
+  font-family: inherit; font-size: 14px; letter-spacing: normal; text-transform: none; color: var(--texto); background: #fff;
+}
+#caixaWhatsapp textarea { resize: vertical; }
+#camposModelos textarea {
+  display: block; width: 100%; margin-top: 4px; padding: 8px 10px; border: 2px solid var(--borda); border-radius: 12px;
+  font-family: inherit; font-size: 13px; resize: vertical;
+}
+
+/* ---------- Lista para escolher o lead ---------- */
+.lista-leads { margin-top: 18px; padding: 14px 16px; border: 1px solid var(--borda); border-radius: 18px; }
+.cabecalho-lista { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.cabecalho-lista h3 { margin: 0; font-size: 15px; font-weight: 800; }
+.cabecalho-lista .info { margin: 0; }
+#buscaLista {
+  width: 100%; margin: 10px 0 6px; padding: 9px 12px; border: 2px solid var(--borda); border-radius: 12px; font-family: inherit; font-size: 14px;
+}
+#buscaLista:focus { border-color: var(--laranja); outline: none; }
+#itensLista { max-height: 340px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+#itensLista li { display: flex; align-items: center; gap: 10px; padding: 8px 2px; border-bottom: 1px solid #f3f3f3; }
+#itensLista li.atual { background: #fff3ec; border-radius: 10px; }
+#itensLista .dados-lead { flex: 1; min-width: 0; }
+#itensLista .dados-lead strong { display: block; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+#itensLista .dados-lead small { color: var(--cinza); font-size: 11px; }
+.ligar-lead {
+  display: grid; place-items: center; flex: none; width: 36px; height: 36px; border: 0; border-radius: 50%;
+  background: var(--gradiente); cursor: pointer;
+}
+.ligar-lead svg { width: 17px; height: 17px; fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.ligar-lead:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* ---------- Dashy CRM ---------- */
 .aviso-teste {

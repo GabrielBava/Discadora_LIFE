@@ -1,6 +1,6 @@
 // Segundo plano da extensão Discadora LIFE.
 // 1) Clicar no ícone abre o painel lateral.
-// 2) Ponte com a Planilha Google: a cada 30 s, busca os pedidos de tarefa da aba "Fila Dashy"
+// 2) Ponte com a Planilha Google: a cada 30 s, busca os pedidos (tarefas e notas) da aba "Fila Dashy"
 //    (pelo link /exec da Discadora do Google, com a conta Google deste Chrome), cria cada
 //    tarefa na aba do Dashy e devolve o resultado para a planilha.
 
@@ -98,18 +98,17 @@ async function verificarPonte() {
     let feitas = 0;
     for (const t of r.tarefas) {
       let resultado;
+      const lead = { nome: t.nome, telefone: t.telefone, numero: t.numero };
       try {
-        resultado = await conversarComDashy(aba, {
-          tipo: 'criarTarefa',
-          titulo: TITULO_TAREFA,
-          lead: { nome: t.nome, telefone: t.telefone, numero: t.numero },
-          quando: t.quando,
-        });
+        resultado = await conversarComDashy(aba, t.tipo === 'nota'
+          ? { tipo: 'criarNota', titulo: t.titulo, texto: t.texto, lead, xp: config.dashyXpNota || {} }
+          : { tipo: 'criarTarefa', titulo: t.titulo || TITULO_TAREFA, lead, quando: t.quando });
       } catch (erro) {
         resultado = { ok: false, erro: erro.message };
       }
+      const oQue = t.tipo === 'nota' ? 'nota' : 'tarefa';
       const msg = resultado.ok
-        ? (resultado.confirmado ? 'criada no Dashy' : 'criada no Dashy (sem confirmação na tela)')
+        ? (resultado.confirmado ? `${oQue} criada no Dashy` : `${oQue} criada no Dashy (sem confirmação na tela)`)
         : `${resultado.erro}${resultado.passo ? ` (passo: ${resultado.passo})` : ''}`;
       await chamarPlanilha(config.ponteUrl, { acao: 'concluir', id: t.id, ok: resultado.ok ? 1 : 0, msg });
       if (resultado.ok) feitas++;

@@ -10,7 +10,8 @@
  *  - grava "Data/hora da ligação", "Resultado", "Anotação" e "Reunião agendada" nas
  *    colunas ao lado dos dados.
  *
- * Ponte com o Dashy CRM: com a opção ligada, cada "Não atendeu" vira um pedido na aba
+ * Ponte com o Dashy CRM: com a opção ligada, cada "Não atendeu" (tarefa de nova tentativa),
+ * cada Atendeu/Agendou/Descartou (nota) e cada WhatsApp enviado vira um pedido na aba
  * "Fila Dashy". A extensão do Chrome, no PC com o Dashy aberto, busca os pedidos por este
  * mesmo link (?acao=fila), cria a tarefa "Ligação - Nova Tentativa" no Dashy e devolve o
  * resultado (?acao=concluir). O link só responde para a sua conta Google.
@@ -26,14 +27,15 @@
  */
 
 // Precisa ser igual ao VERSAO do Discadora.html (a tela avisa se não for)
-const VERSAO = '1.6.0';
+const VERSAO = '1.7.0';
 const API4COM = 'https://api.api4com.com/api/v1';
 const TITULOS_REGISTRO = {
   ligadoEm: 'Data/hora da ligação', resultado: 'Resultado', anotacao: 'Anotação', agendamento: 'Reunião agendada',
 };
 const GATEWAY = 'discadora-life';
 const ABA_FILA = 'Fila Dashy';
-const CAB_FILA = ['ID', 'Pedido em', 'Nome', 'Telefone', 'Dia', 'Horário', 'Situação', 'Detalhe', 'Atualizado em'];
+const CAB_FILA = ['ID', 'Pedido em', 'Nome', 'Telefone', 'Dia', 'Horário', 'Situação', 'Detalhe', 'Atualizado em', 'Tipo', 'Título', 'Texto'];
+const TITULO_PADRAO = 'Ligação - Nova Tentativa';
 
 function doGet(e) {
   // Pedidos da extensão (ponte com o Dashy): respondem em JSON
@@ -62,6 +64,8 @@ function lerPlanilha() {
     tokenSalvo: Boolean(config.token),
     ponte: statusPonte(),
     versao: VERSAO,
+    consultor: PropertiesService.getUserProperties().getProperty('CONSULTOR') || '',
+    modelosWhatsapp: JSON.parse(PropertiesService.getUserProperties().getProperty('MODELOS_WPP') || 'null'),
   };
 }
 
@@ -157,6 +161,8 @@ function salvarConfig(novo) {
   }
   if (!detectado && novo.ramal) props.setProperty('RAMAL', String(novo.ramal).trim());
   if ('dashyTarefa' in novo) props.setProperty('DASHY_PONTE', novo.dashyTarefa ? 'sim' : 'nao');
+  if ('consultor' in novo) props.setProperty('CONSULTOR', String(novo.consultor || '').trim());
+  if (novo.modelosWhatsapp) props.setProperty('MODELOS_WPP', JSON.stringify(novo.modelosWhatsapp));
   const config = config_();
   return { ramal: config.ramal, tokenSalvo: Boolean(config.token), ramalDetectado: Boolean(detectado) };
 }
@@ -190,24 +196,34 @@ function gerarToken(email, senha) {
 
 // ---------- Ponte com o Dashy (feita pela extensão no PC) ----------
 
-/** Pede a tarefa de nova tentativa no Dashy (se a ponte estiver ligada). quando = { ano, mes, dia, hora } */
-function pedirTarefaDashy(lead, quando) {
+/**
+ * Pede uma ação no Dashy (se a ponte estiver ligada). A extensão no PC executa.
+ * acao = { tipo: 'tarefa', titulo?, quando: { ano, mes, dia, hora } }  ou  { tipo: 'nota', titulo, texto }
+ */
+function pedirAcaoDashy(lead, acao) {
   if (PropertiesService.getUserProperties().getProperty('DASHY_PONTE') !== 'sim') return { pedida: false };
   const trava = LockService.getScriptLock();
   trava.waitLock(20000);
   try {
     const fila = abaFila_();
     const id = `t${Date.now()}${Math.floor(Math.random() * 1000)}`;
-    const dia = `${dois_(quando.dia)}/${dois_(quando.mes)}/${quando.ano}`;
+    const q = acao.quando;
+    const dia = q ? `${dois_(q.dia)}/${dois_(q.mes)}/${q.ano}` : '';
     const linha = fila.getLastRow() + 1;
     fila.getRange(linha, 4, 1, 3).setNumberFormat('@'); // telefone, dia e horário como texto
     fila.getRange(linha, 1, 1, CAB_FILA.length).setValues([[
-      id, new Date(), textoSeguro_(lead.nome), String(lead.telefone || ''), dia, quando.hora, 'pendente', '', new Date(),
+      id, new Date(), textoSeguro_(lead.nome), String(lead.telefone || ''), dia, q ? q.hora : '', 'pendente', '', new Date(),
+      acao.tipo === 'nota' ? 'nota' : 'tarefa', textoSeguro_(acao.titulo || TITULO_PADRAO), textoSeguro_(acao.texto || ''),
     ]]);
     return { pedida: true, id };
   } finally {
     trava.releaseLock();
   }
+}
+
+/** Compatibilidade: tarefa de nova tentativa */
+function pedirTarefaDashy(lead, quando) {
+  return pedirAcaoDashy(lead, { tipo: 'tarefa', titulo: TITULO_PADRAO, quando });
 }
 
 /** Situação da ponte, para a tela avisar se a extensão do PC parou de buscar os pedidos */
@@ -263,7 +279,12 @@ function pegarPendentes_(max) {
       const atualizado = l[8] instanceof Date ? l[8].getTime() : 0;
       if (!(l[6] === 'pendente' || (l[6] === 'executando' && agora - atualizado > 10 * 60000))) return;
       const [d, m, a] = String(l[4]).split('/').map(Number);
-      tarefas.push({ id: String(l[0]), nome: String(l[2]), telefone: String(l[3]), numero: digitos_(l[3]), quando: { ano: a, mes: m, dia: d, hora: String(l[5]) } });
+      const tipo = l[9] === 'nota' ? 'nota' : 'tarefa';
+      tarefas.push({
+        id: String(l[0]), tipo, nome: String(l[2]), telefone: String(l[3]), numero: digitos_(l[3]),
+        titulo: String(l[10] || TITULO_PADRAO), texto: String(l[11] || ''),
+        quando: tipo === 'tarefa' ? { ano: a, mes: m, dia: d, hora: String(l[5]) } : null,
+      });
       fila.getRange(i + 2, 7, 1, 3).setValues([['executando', '', new Date()]]);
     });
     return tarefas;
@@ -290,6 +311,8 @@ function abaFila_() {
     fila.appendRow(CAB_FILA);
     fila.getRange(1, 1, 1, CAB_FILA.length).setFontWeight('bold');
     fila.setFrozenRows(1);
+  } else if (fila.getRange(1, CAB_FILA.length).getValue() !== CAB_FILA[CAB_FILA.length - 1]) {
+    fila.getRange(1, 1, 1, CAB_FILA.length).setValues([CAB_FILA]).setFontWeight('bold');
   }
   return fila;
 }

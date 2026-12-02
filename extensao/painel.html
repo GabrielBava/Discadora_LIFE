@@ -92,6 +92,24 @@
       <button id="btnDescartar" class="btn res res-descartar" type="button">
         <strong>Descartar</strong><small>escrever motivo</small>
       </button>
+      <button id="btnWhatsapp" class="btn res res-wpp" type="button" title="Enviar WhatsApp" aria-label="Enviar WhatsApp">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9 10h.01M12 10h.01M15 10h.01"/></svg>
+      </button>
+    </div>
+
+    <div id="caixaWhatsapp" class="caixa-anotacao" hidden>
+      <p class="titulo-anotacao">Enviar WhatsApp</p>
+      <label class="sobretitulo escuro">Modelo
+        <select id="modeloWpp"></select>
+      </label>
+      <label for="textoWpp" class="sobretitulo escuro">Mensagem (pode editar)</label>
+      <textarea id="textoWpp" rows="5"></textarea>
+      <button id="btnEnviarWpp" class="btn principal botao-wpp" type="button">
+        <span>Abrir WhatsApp e registrar</span>
+        <span class="seta" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h13m-5-6 6 6-6 6"/></svg></span>
+      </button>
+      <button id="btnVoltarWpp" class="btn contorno" type="button">Voltar</button>
+      <p id="infoWpp" class="info"></p>
     </div>
 
     <div id="caixaAnotacao" class="caixa-anotacao" hidden>
@@ -129,6 +147,16 @@
       <span id="textoFim">Todos os leads selecionados já foram trabalhados. Exporte a planilha para guardar os registros.</span>
       <button id="btnExportarFim" class="btn principal" type="button">Exportar planilha</button>
     </div>
+  </section>
+
+  <section id="listaLeads" class="lista-leads" hidden>
+    <div class="cabecalho-lista">
+      <h3>Escolher lead para ligar</h3>
+      <span id="contaLista" class="info"></span>
+    </div>
+    <input id="buscaLista" type="search" placeholder="Buscar por nome ou telefone" autocomplete="off">
+    <ul id="itensLista"></ul>
+    <p class="info">Toque no telefone para ligar para o lead. Se não escolher ninguém, a Discadora segue a fila normal.</p>
   </section>
 
   <section id="configuracoes" class="configuracoes">
@@ -178,6 +206,26 @@
           <input id="ponteUrl" type="text" placeholder="https://script.google.com/macros/s/.../exec">
         </label>
         <p id="statusPonte" class="info" hidden></p>
+        <details id="rotuloXpNota" class="login">
+          <summary>XPaths da nota no Dashy (opcional)</summary>
+          <p class="info">Deixe vazio para a Discadora procurar sozinha. Se a nota não for criada, copie aqui os XPaths da aba Atividade do lead.</p>
+          <label>Botão de nova nota <input id="xpNotaBotao" type="text"></label>
+          <label>Campo do título da nota <input id="xpNotaTitulo" type="text"></label>
+          <label>Campo do texto da nota <input id="xpNotaCampo" type="text"></label>
+          <label>Botão de salvar a nota <input id="xpNotaSalvar" type="text"></label>
+        </details>
+      </fieldset>
+
+      <fieldset class="cfg-dashy">
+        <legend>WhatsApp</legend>
+        <label>Seu nome (entra no lugar de {consultor} nas mensagens)
+          <input id="consultor" type="text" placeholder="ex.: Gabriel">
+        </label>
+        <details class="login">
+          <summary>Modelos de mensagem</summary>
+          <p class="info">Use {primeiro_nome}, {nome}, {consultor}, {etapa} e {campanha}: a Discadora troca pelos dados do lead.</p>
+          <div id="camposModelos"></div>
+        </details>
       </fieldset>
 
       <div class="duplo">

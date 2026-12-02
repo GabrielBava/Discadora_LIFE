@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Discadora LIFE",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Percorre os leads (planilha ou pipeline do Dashy) e liga pela Api4Com; quando não atende, agenda a nova tentativa no Dashy.",
   "minimum_chrome_version": "116",
   "action": {
@@ -30,7 +30,8 @@
     "https://api.api4com.com/*",
     "https://*.dashycrm.com.br/*",
     "https://script.google.com/*",
-    "https://script.googleusercontent.com/*"
+    "https://script.googleusercontent.com/*",
+    "https://web.whatsapp.com/*"
   ],
   "content_scripts": [
     {

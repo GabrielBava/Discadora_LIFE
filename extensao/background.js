@@ -1,8 +1,8 @@
 // Segundo plano da extensão Discadora LIFE.
 // 1) Clicar no ícone abre o painel lateral.
-// 2) Ponte com a Planilha Google: a cada 30 s, busca os pedidos (tarefas e notas) da aba "Fila Dashy"
-//    (pelo link /exec da Discadora do Google, com a conta Google deste Chrome), cria cada
-//    tarefa na aba do Dashy e devolve o resultado para a planilha.
+// 2) Ponte com a Planilha Google: a cada 30 s, busca os pedidos (atividades; tarefas e notas das
+//    versões antigas) da aba "Fila Dashy" (pelo link /exec da Discadora do Google, com a conta
+//    Google deste Chrome), registra cada um na aba do Dashy e devolve o resultado para a planilha.
 
 importScripts('dashy-conexao.js');
 
@@ -81,7 +81,7 @@ async function verificarPonte() {
     if (!aba) {
       // Sem o Dashy aberto, não pega os pedidos (ficam na fila); só avisa a planilha
       await chamarPlanilha(config.ponteUrl, { acao: 'fila', max: 0, semDashy: 1 });
-      status.mensagem = 'abra o Dashy neste Chrome para criar as tarefas';
+      status.mensagem = 'abra o Dashy neste Chrome para registrar os pedidos';
       return { ok: false, motivo: 'sem aba do Dashy' };
     }
     const r = await chamarPlanilha(config.ponteUrl, { acao: 'fila', max: 5 });
@@ -92,7 +92,7 @@ async function verificarPonte() {
       return { ok: true, tarefas: 0 };
     }
     if (!r.tarefas.length) {
-      status.mensagem = 'nenhuma tarefa na fila';
+      status.mensagem = 'nenhum pedido na fila';
       return { ok: true, tarefas: 0 };
     }
     let feitas = 0;
@@ -100,13 +100,15 @@ async function verificarPonte() {
       let resultado;
       const lead = { nome: t.nome, telefone: t.telefone, numero: t.numero };
       try {
-        resultado = await conversarComDashy(aba, t.tipo === 'nota'
-          ? { tipo: 'criarNota', titulo: t.titulo, texto: t.texto, lead, xp: config.dashyXpNota || {} }
-          : { tipo: 'criarTarefa', titulo: t.titulo || TITULO_TAREFA, lead, quando: t.quando });
+        resultado = await conversarComDashy(aba, t.tipo === 'atividade'
+          ? { tipo: 'criarAtividade', titulo: t.titulo, detalhes: t.texto, canal: t.canal, proxima: t.proxima, lead }
+          : t.tipo === 'nota'
+            ? { tipo: 'criarNota', titulo: t.titulo, texto: t.texto, lead, xp: config.dashyXpNota || {} }
+            : { tipo: 'criarTarefa', titulo: t.titulo || TITULO_TAREFA, lead, quando: t.quando });
       } catch (erro) {
         resultado = { ok: false, erro: erro.message };
       }
-      const oQue = t.tipo === 'nota' ? 'nota' : 'tarefa';
+      const oQue = t.tipo === 'nota' ? 'nota' : t.tipo === 'atividade' ? 'atividade' : 'tarefa';
       const msg = resultado.ok
         ? (resultado.confirmado ? `${oQue} criada no Dashy` : `${oQue} criada no Dashy (sem confirmação na tela)`)
         : `${resultado.erro}${resultado.passo ? ` (passo: ${resultado.passo})` : ''}`;
@@ -115,7 +117,7 @@ async function verificarPonte() {
       else status.mensagem = `erro: ${msg}`;
     }
     status.feitas += feitas;
-    if (!status.mensagem) status.mensagem = `${feitas} criada(s) agora`;
+    if (!status.mensagem) status.mensagem = `${feitas} registrado(s) agora`;
     return { ok: true, tarefas: r.tarefas.length, feitas };
   } catch (erro) {
     status.mensagem = erro.message;

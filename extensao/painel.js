@@ -14,7 +14,7 @@
 const MODO_GOOGLE = Boolean(globalThis.google?.script?.run);
 const EH_EXTENSAO = !MODO_GOOGLE && Boolean(globalThis.chrome?.runtime?.id);
 // Versão da tela. Na Planilha Google, precisa ser igual ao VERSAO do Codigo.gs.
-const VERSAO = '1.7.0';
+const VERSAO = '1.8.0';
 const API4COM = 'https://api.api4com.com/api/v1';
 const URL_DISCAR = '/api/discar'; // só no site; a extensão chama a Api4Com direto
 const URL_LOGIN = EH_EXTENSAO ? `${API4COM}/users/login` : '/api/login';
@@ -50,9 +50,16 @@ const CONFIG_PADRAO = {
 
 // Dashy CRM (só na extensão): tarefa de nova tentativa quando o lead não atende
 const TITULO_TAREFA_DASHY = 'Ligação - Nova Tentativa';
-const HORARIOS_DASHY = ['12:00', '15:00', '18:00'];
-const TITULO_MENSAGEM_DASHY = 'Nova mensagem encaminhada';
-const TITULOS_NOTA = { Atendeu: 'Atendeu', Agendou: 'Agendou', Descartado: 'Descartou' };
+// Atividade registrada no Dashy para cada resultado: título do evento e título da próxima ação
+const ATIVIDADES_DASHY = {
+  'Não atendeu': { titulo: 'Tentativa Ligação - Não Atendeu', proxima: 'Nova Tentativa - Ligação' },
+  Atendeu: { titulo: 'Tentativa Ligação - Atendeu', proxima: 'Retornar Contato - Ligação' },
+  Agendou: { titulo: 'Agendou', proxima: 'Confirmação Agenda' },
+  Descartado: { titulo: 'Ligação - Atendeu - Descartado', proxima: 'Preenchimento NQ' },
+  WhatsApp: { titulo: 'WhatsApp', proxima: 'Nova mensagem encaminhada' },
+};
+// Horários da próxima ação: de 30 em 30 minutos, das 08:00 às 20:00 (os que o Dashy oferece)
+const HORARIOS_PROXIMA = Array.from({ length: 25 }, (_, i) => `${String(8 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
 
 // Modelos de WhatsApp (editáveis em Configurações). {primeiro_nome} {nome} {consultor} {etapa} {campanha}
 const MODELOS_WPP = [
@@ -84,6 +91,7 @@ const estado = {
   contatos: [],              // um por linha da planilha (inclusive linhas sem telefone)
   atual: -1,                 // índice do lead em atendimento
   ultimaChamada: '',         // id da última ligação (para encerrar antes da próxima)
+  proximaAcao: null,         // { data: 'AAAA-MM-DD', hora: 'HH:MM' } fixada pelo usuário
   filtroEtapa: '',           // '' = todas as etapas
   ignoradas: 0,
   config: { ...CONFIG_PADRAO },
@@ -92,6 +100,7 @@ const estado = {
 const tela = {
   wpp: false,           // caixa do WhatsApp aberta
   discando: false, anotando: false, mensagem: null, tokenNoServidor: false, configLiberada: false,
+  gravando: false,      // gravando um resultado (trava contra clique duplo)
   dashy: null,          // último aviso da integração com o Dashy { texto, tipo, contato? }
   ponte: null,          // Planilha Google: situação da ponte com o Dashy (feita pela extensão no PC)
   lendoDashy: false,    // lendo o pipeline do Dashy
@@ -365,21 +374,18 @@ async function ligarParaProximo() {
   await discarAtual();
 }
 
-// Grava o resultado do lead atual. campos = { resultado, anotacao?, agendamento? (ms) }
+// Grava o resultado do lead atual (sempre dentro de comTrava). campos = { resultado, anotacao?, agendamento? (ms) }
 // Devolve false se não conseguiu gravar (aí não avança para o próximo)
 async function registrar(campos) {
   const contato = contatoAtual();
   if (!contato) return false;
   if (MODO_GOOGLE) {
-    $('btnSalvarProximo').disabled = $('btnSoSalvar').disabled = true;
     try {
       await servidor('registrar', refPlanilha(contato), campos);
     } catch (erro) {
       tela.mensagem = { texto: 'Não consegui gravar na planilha: ' + (erro.message || erro), tipo: 'erro' };
       render();
       return false;
-    } finally {
-      $('btnSalvarProximo').disabled = $('btnSoSalvar').disabled = false;
     }
   }
   Object.assign(contato, campos);
@@ -390,12 +396,30 @@ async function registrar(campos) {
   return true;
 }
 
-async function naoAtendeu() {
-  const contato = contatoAtual();
-  if (!(await registrar({ resultado: 'Não atendeu' }))) return;
-  // A tarefa é criada no Dashy enquanto a Discadora já liga para o próximo
-  registrarNoDashy(contato, { tipo: 'tarefa', titulo: TITULO_TAREFA_DASHY, quando: proximaTentativa() });
-  await ligarParaProximo();
+// Um resultado por vez: um clique duplo não grava duas vezes nem cria duas atividades no Dashy
+async function comTrava(acao) {
+  if (tela.gravando) return;
+  tela.gravando = true;
+  render();
+  try {
+    await acao();
+  } finally {
+    tela.gravando = false;
+    render();
+  }
+}
+
+function naoAtendeu() {
+  return comTrava(async () => {
+    const contato = contatoAtual();
+    if (!(await registrar({ resultado: 'Não atendeu' }))) return;
+    // A atividade é registrada no Dashy enquanto a Discadora já liga para o próximo
+    if (contato) {
+      const quando = contato.ligadoEm ? dataHora(contato.ligadoEm) : dataHora(Date.now());
+      registrarNoDashy(contato, atividadeDashy('Não atendeu', `Ligação para ${telefoneLegivel(contato)} sem resposta (${quando}).`));
+    }
+    await ligarParaProximo();
+  });
 }
 
 // Atendeu, Agendou e Descartado abrem a caixa (Agendou também pede a data da reunião)
@@ -421,7 +445,11 @@ function paraCampoDataHora(ms) {
   return `${d.getFullYear()}-${dois(d.getMonth() + 1)}-${dois(d.getDate())}T${dois(d.getHours())}:${dois(d.getMinutes())}`;
 }
 
-async function salvarAnotacao(ligarDepois) {
+function salvarAnotacao(ligarDepois) {
+  return comTrava(() => gravarAnotacao(ligarDepois));
+}
+
+async function gravarAnotacao(ligarDepois) {
   const modo = tela.anotando;
   const contato = contatoAtual();
   const campos = { resultado: modo, anotacao: $('anotacao').value.trim() };
@@ -436,7 +464,7 @@ async function salvarAnotacao(ligarDepois) {
     campos.agendamento = quando.getTime();
   }
   if (!(await registrar(campos))) return;
-  // Nota no Dashy: título (Atendeu/Agendou/Descartou) e o texto da anotação
+  // Atividade no Dashy: título do resultado, com a reunião e a anotação nos detalhes
   const linhas = [];
   if (campos.agendamento) {
     const d = new Date(campos.agendamento);
@@ -444,7 +472,7 @@ async function salvarAnotacao(ligarDepois) {
     linhas.push(`Reunião agendada para ${dois(d.getDate())}/${dois(d.getMonth() + 1)}/${d.getFullYear()} às ${dois(d.getHours())}:${dois(d.getMinutes())}.`);
   }
   if (campos.anotacao) linhas.push(campos.anotacao);
-  registrarNoDashy(contato, { tipo: 'nota', titulo: TITULOS_NOTA[modo], texto: linhas.join('\n') || '(sem anotação)' });
+  registrarNoDashy(contato, atividadeDashy(modo, linhas.join('\n') || '(sem anotação)'));
   if (ligarDepois) await ligarParaProximo();
   else render();
 }
@@ -481,9 +509,10 @@ function abrirWhatsapp() {
   $('modeloWpp').value = modeloSugerido(contato);
   $('textoWpp').value = preencherModelo(modelos.find(([k]) => k === $('modeloWpp').value)[2], contato);
   const dashy = (EH_EXTENSAO && estado.config.dashyTarefa) || (MODO_GOOGLE && tela.ponte?.ativa);
+  const p = proximaAcaoValida();
   $('infoWpp').textContent = dashy
-    ? `Ao enviar: abre o WhatsApp com a mensagem e registra no Dashy a tarefa "${TITULO_MENSAGEM_DASHY}" (${quandoTexto(proximaTentativa())}) e a mensagem como nota.`
-    : 'Ao enviar: abre o WhatsApp com a mensagem.';
+    ? `Ao enviar: abre o WhatsApp Web com a mensagem e registra no Dashy a atividade de WhatsApp com a próxima ação "${ATIVIDADES_DASHY.WhatsApp.proxima}" (${p.data.split('-').reverse().slice(0, 2).join('/')} às ${p.hora}).`
+    : 'Ao enviar: abre o WhatsApp Web com a mensagem.';
   tela.wpp = true;
   tela.anotando = false;
   render();
@@ -500,15 +529,36 @@ async function enviarWhatsapp() {
   const mensagem = $('textoWpp').value.trim();
   if (!contato || !mensagem) return;
   const numero = numeroInternacional(contato.numero).replace('+', '');
-  window.open(`https://wa.me/${numero}?text=${encodeURIComponent(mensagem)}`, '_blank', 'noopener');
+  // No computador, WhatsApp Web (sempre na mesma aba); no celular, o aplicativo
+  const celular = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const url = celular
+    ? `https://wa.me/${numero}?text=${encodeURIComponent(mensagem)}`
+    : `https://web.whatsapp.com/send?phone=${numero}&text=${encodeURIComponent(mensagem)}`;
+  await abrirWhatsappWeb(url);
   const rotulo = $('modeloWpp').selectedOptions[0]?.textContent || '';
   tela.wpp = false;
-  tela.mensagem = { texto: `WhatsApp aberto para ${contato.nome || telefoneLegivel(contato)}. Depois, registre o resultado da ligação.`, tipo: 'ok' };
+  tela.mensagem = { texto: `WhatsApp Web aberto para ${contato.nome || telefoneLegivel(contato)}. Depois, registre o resultado da ligação.`, tipo: 'ok' };
   render();
-  // Tarefa e nota no Dashy (na Planilha Google, um pedido depois do outro)
-  const tarefa = registrarNoDashy(contato, { tipo: 'tarefa', titulo: TITULO_MENSAGEM_DASHY, quando: proximaTentativa() });
-  if (MODO_GOOGLE) await tarefa;
-  registrarNoDashy(contato, { tipo: 'nota', titulo: 'WhatsApp enviado', texto: `Modelo: ${rotulo}\n\n${mensagem}` });
+  // Atividade de WhatsApp no Dashy, com a mensagem e a próxima ação
+  registrarNoDashy(contato, atividadeDashy('WhatsApp', mensagem, { titulo: `WhatsApp - ${rotulo}`, canal: 'whatsapp' }));
+}
+
+// Na extensão, usa a aba do WhatsApp Web que já estiver aberta (senão, abre uma);
+// fora dela, abre numa janela com nome fixo
+async function abrirWhatsappWeb(url) {
+  if (EH_EXTENSAO && url.startsWith('https://web.whatsapp.com/')) {
+    try {
+      const [aba] = await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' });
+      if (aba) {
+        await chrome.tabs.update(aba.id, { url, active: true });
+        await chrome.windows.update(aba.windowId, { focused: true }).catch(() => {});
+      } else {
+        await chrome.tabs.create({ url });
+      }
+      return;
+    } catch { /* cai no window.open */ }
+  }
+  window.open(url, 'discadora_whatsapp');
 }
 
 // ---------- Escolher o lead na lista ----------
@@ -525,8 +575,10 @@ async function ligarPara(indice) {
   await discarAtual();
 }
 
-async function pular() {
-  if (await registrar({ resultado: 'Pulado' })) await ligarParaProximo();
+function pular() {
+  return comTrava(async () => {
+    if (await registrar({ resultado: 'Pulado' })) await ligarParaProximo();
+  });
 }
 
 // Modo Planilhas Google: lê os leads (e os registros já feitos) direto da planilha
@@ -631,12 +683,82 @@ async function salvar() {
 
 // ---------- Dashy CRM (extensão) ----------
 
-// Dia seguinte, no próximo horário da lista (10:33 -> amanhã 12:00; depois das 18:00 -> amanhã 18:00)
-function proximaTentativa(agora = new Date()) {
-  const minutos = agora.getHours() * 60 + agora.getMinutes();
-  const hora = HORARIOS_DASHY.find((h) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3)) >= minutos) || HORARIOS_DASHY.at(-1);
+// ---------- Próxima ação: data e hora fixadas pelo usuário ----------
+
+const isoDia = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const paraData = (p) => new Date(`${p.data}T${p.hora}:00`);
+
+// Primeiro horário de 30 em 30 min que ainda não passou (depois das 20:00, amanhã às 08:00)
+function proximoHorarioLivre(agora = new Date()) {
+  const hoje = isoDia(agora);
+  const livre = HORARIOS_PROXIMA.find((h) => paraData({ data: hoje, hora: h }) > agora);
+  if (livre) return { data: hoje, hora: livre };
   const amanha = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + 1);
-  return { ano: amanha.getFullYear(), mes: amanha.getMonth() + 1, dia: amanha.getDate(), hora };
+  return { data: isoDia(amanha), hora: HORARIOS_PROXIMA[0] };
+}
+
+// A data/hora fixada; se ficou no passado, avança para o próximo horário livre (e avisa)
+function proximaAcaoValida() {
+  const fixada = estado.proximaAcao;
+  if (fixada && HORARIOS_PROXIMA.includes(fixada.hora) && paraData(fixada) > new Date()) return { ...fixada, ajustada: false };
+  return { ...proximoHorarioLivre(), ajustada: Boolean(fixada) };
+}
+
+// { ano, mes, dia, hora } da próxima ação (usado em todas as atividades no Dashy)
+function proximaAcaoQuando() {
+  const p = proximaAcaoValida();
+  if (p.ajustada || !estado.proximaAcao) guardarProximaAcao({ data: p.data, hora: p.hora }, p.ajustada);
+  const [ano, mes, dia] = p.data.split('-').map(Number);
+  return { ano, mes, dia, hora: p.hora };
+}
+
+async function guardarProximaAcao(valor, foiAjustada = false) {
+  const mudou = valor.data !== estado.proximaAcao?.data || valor.hora !== estado.proximaAcao?.hora;
+  if (foiAjustada) tela.avisoProxima = 'A data escolhida já tinha passado: foi ajustada para o próximo horário livre.';
+  else if (mudou) tela.avisoProxima = '';
+  estado.proximaAcao = valor;
+  try { await armazenamento.set({ proximaAcao: valor }); } catch { /* fica só nesta tela */ }
+  renderProxima();
+}
+
+function aoMudarProxima() {
+  const data = $('proximaData').value;
+  let hora = $('proximaHora').value;
+  const livre = proximoHorarioLivre();
+  if (!data || data < livre.data) {
+    guardarProximaAcao(livre, true);
+    return;
+  }
+  if (data === livre.data && hora < livre.hora) hora = livre.hora; // nunca no passado
+  guardarProximaAcao({ data, hora });
+}
+
+function renderProxima() {
+  const ativo = (EH_EXTENSAO && estado.config.dashyTarefa) || (MODO_GOOGLE && tela.ponte?.ativa);
+  mostrar('caixaProxima', Boolean(ativo && estado.contatos.some((c) => c.numero)));
+  const p = proximaAcaoValida();
+  const livre = proximoHorarioLivre();
+  $('proximaData').min = livre.data;
+  $('proximaData').value = p.data;
+  const horas = p.data === livre.data ? HORARIOS_PROXIMA.filter((h) => h >= livre.hora) : HORARIOS_PROXIMA;
+  if ($('proximaHora').options.length !== horas.length || $('proximaHora').options[0]?.value !== horas[0]) {
+    $('proximaHora').replaceChildren(...horas.map((h) => new Option(h, h)));
+  }
+  $('proximaHora').value = p.hora;
+  $('avisoProxima').textContent = tela.avisoProxima || '';
+  mostrar('avisoProxima', Boolean(tela.avisoProxima));
+}
+
+// Atividade de um resultado, com a próxima ação na data/hora fixada
+function atividadeDashy(resultado, detalhes, extra = {}) {
+  const a = ATIVIDADES_DASHY[resultado];
+  return {
+    tipo: 'atividade',
+    titulo: extra.titulo || a.titulo,
+    texto: detalhes,
+    canal: extra.canal || 'ligacao',
+    proxima: { titulo: a.proxima, quando: proximaAcaoQuando() },
+  };
 }
 
 // Uma ação por vez na aba do Dashy (tarefas em sequência, leitura do pipeline)
@@ -655,7 +777,8 @@ const quandoTexto = (q) => `${dataCurta(q)} às ${q.hora}`;
 // Extensão: executa direto na aba do Dashy (uma de cada vez)
 function acaoDashy(contato, acao) {
   const nome = contato.nome || telefoneLegivel(contato);
-  const oQue = acao.tipo === 'nota' ? `a nota "${acao.titulo}"` : `a tarefa "${acao.titulo}" (${quandoTexto(acao.quando)})`;
+  const oQue = acao.tipo === 'atividade' ? `a atividade "${acao.titulo}"`
+    : acao.tipo === 'nota' ? `a nota "${acao.titulo}"` : `a tarefa "${acao.titulo}" (${quandoTexto(acao.quando)})`;
   tela.dashy = { texto: `Dashy: na fila, ${oQue} para ${nome}…` };
   render();
   return naFilaDoDashy(async () => {
@@ -665,13 +788,17 @@ function acaoDashy(contato, acao) {
       const aba = await acharAbaDashy();
       if (!aba) throw new Error('abra o Dashy (dashycrm.com.br) nesta janela.');
       const lead = { nome: contato.nome, telefone: contato.telefone, numero: contato.numero };
-      const r = await conversarComDashy(aba, acao.tipo === 'nota'
-        ? { tipo: 'criarNota', titulo: acao.titulo, texto: acao.texto, lead, xp: estado.config.dashyXpNota || {} }
-        : { tipo: 'criarTarefa', titulo: acao.titulo, lead, quando: acao.quando });
+      const r = await conversarComDashy(aba, acao.tipo === 'atividade'
+        ? { tipo: 'criarAtividade', titulo: acao.titulo, detalhes: acao.texto, canal: acao.canal, proxima: acao.proxima, lead }
+        : acao.tipo === 'nota'
+          ? { tipo: 'criarNota', titulo: acao.titulo, texto: acao.texto, lead, xp: estado.config.dashyXpNota || {} }
+          : { tipo: 'criarTarefa', titulo: acao.titulo, lead, quando: acao.quando });
       if (!r.ok) throw new Error(r.erro + (r.passo ? ` (passo: ${r.passo})` : ''));
       if (acao.tipo === 'tarefa') contato.tarefaDashy = `${dataCurta(acao.quando)} ${acao.quando.hora}`;
       tela.dashy = {
-        texto: (acao.tipo === 'nota'
+        texto: (acao.tipo === 'atividade'
+          ? `Dashy: atividade "${acao.titulo}" registrada para ${nome}, com a próxima ação "${acao.proxima.titulo}" em ${quandoTexto(acao.proxima.quando)}.`
+          : acao.tipo === 'nota'
           ? `Dashy: nota "${acao.titulo}" registrada para ${nome}.`
           : `Dashy: tarefa "${acao.titulo}" criada para ${nome} em ${quandoTexto(acao.quando)}.`) +
           (r.confirmado ? '' : ' Confira no Dashy.'),
@@ -685,10 +812,6 @@ function acaoDashy(contato, acao) {
   });
 }
 
-function criarTarefaDashy(contato) {
-  return acaoDashy(contato, { tipo: 'tarefa', titulo: TITULO_TAREFA_DASHY, quando: proximaTentativa() });
-}
-
 // Planilha Google: o pedido vai para a aba "Fila Dashy"; a extensão no PC executa
 async function pedirPelaPonte(contato, acao) {
   const nome = contato.nome || telefoneLegivel(contato);
@@ -696,7 +819,9 @@ async function pedirPelaPonte(contato, acao) {
     const r = await servidor('pedirAcaoDashy', { nome: contato.nome, telefone: contato.telefone }, acao);
     if (r.pedida) {
       tela.dashy = {
-        texto: acao.tipo === 'nota'
+        texto: acao.tipo === 'atividade'
+          ? `Dashy: atividade "${acao.titulo}" pedida para ${nome} (próxima ação "${acao.proxima.titulo}" em ${quandoTexto(acao.proxima.quando)}). A extensão no PC registra em até 30 s.`
+          : acao.tipo === 'nota'
           ? `Dashy: nota "${acao.titulo}" pedida para ${nome}. A extensão no PC registra em até 30 s.`
           : `Dashy: tarefa "${acao.titulo}" pedida para ${nome} (${quandoTexto(acao.quando)}). A extensão no PC cria em até 30 s.`,
       };
@@ -723,7 +848,7 @@ function avisoPonte(p) {
   }
   if (p.vistaHaMin > 3) {
     return {
-      texto: `Dashy: a extensão do PC não aparece há ${p.vistaHaMin} min${p.pendentes ? ` e há ${plural(p.pendentes, 'tarefa esperando', 'tarefas esperando')}` : ''}. ` +
+      texto: `Dashy: a extensão do PC não aparece há ${p.vistaHaMin} min${p.pendentes ? ` e há ${plural(p.pendentes, 'pedido esperando', 'pedidos esperando')}` : ''}. ` +
         'Deixe o PC ligado com o Chrome, a extensão e o Dashy abertos.',
       tipo: 'erro',
     };
@@ -731,13 +856,13 @@ function avisoPonte(p) {
   if (p.semDashy) {
     return {
       texto: 'Dashy: a extensão do PC está ligada, mas o Dashy não está aberto lá' +
-        (p.pendentes ? ` (${plural(p.pendentes, 'tarefa esperando', 'tarefas esperando')})` : '') + '. Abra o Dashy no Chrome do PC.',
+        (p.pendentes ? ` (${plural(p.pendentes, 'pedido esperando', 'pedidos esperando')})` : '') + '. Abra o Dashy no Chrome do PC.',
       tipo: 'erro',
     };
   }
-  if (p.erros) return { texto: `Dashy: ${plural(p.erros, 'tarefa', 'tarefas')} com erro nas últimas 24 h. Veja a aba "Fila Dashy" da planilha.`, tipo: 'erro' };
-  if (p.pendentes) return { texto: `Dashy: ${plural(p.pendentes, 'tarefa na fila', 'tarefas na fila')}; a extensão no PC cria em até 30 s.` };
-  return { texto: 'Dashy: ponte ativa. As tarefas pedidas já foram criadas pela extensão do PC.', tipo: 'ok' };
+  if (p.erros) return { texto: `Dashy: ${plural(p.erros, 'pedido', 'pedidos')} com erro nas últimas 24 h. Veja a aba "Fila Dashy" da planilha.`, tipo: 'erro' };
+  if (p.pendentes) return { texto: `Dashy: ${plural(p.pendentes, 'pedido na fila', 'pedidos na fila')}; a extensão no PC registra em até 30 s.` };
+  return { texto: 'Dashy: ponte ativa. Os pedidos já foram registrados pela extensão do PC.', tipo: 'ok' };
 }
 
 async function atualizarPonte() {
@@ -884,12 +1009,14 @@ function render() {
   mostrar('caixaFim', acabou);
 
   for (const id of ['btnIniciar', 'btnNaoAtendeu', 'btnAtendeu', 'btnAgendou', 'btnDescartar', 'btnWhatsapp', 'btnDiscarDeNovo', 'btnPular', 'lnkDiscarDeNovo']) {
-    $(id).disabled = tela.discando;
+    $(id).disabled = tela.discando || tela.gravando;
   }
+  $('btnSalvarProximo').disabled = $('btnSoSalvar').disabled = tela.gravando;
 
   renderTabelas(comLista, indices);
   renderLista(comLista, indices);
   renderDashy();
+  renderProxima();
 }
 
 const ICONE_TELEFONE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>';
@@ -1079,10 +1206,6 @@ function lerFormulario() {
     dashySeletorCard: $('dashySeletorCard').value.trim(),
     modoTeste: $('modoTeste').checked,
     ponteUrl: $('ponteUrl').value.trim(),
-    dashyXpNota: {
-      botao: $('xpNotaBotao').value.trim(), titulo: $('xpNotaTitulo').value.trim(),
-      campo: $('xpNotaCampo').value.trim(), salvar: $('xpNotaSalvar').value.trim(),
-    },
     consultor: $('consultor').value.trim(),
     modelosWhatsapp: Object.fromEntries(MODELOS_WPP.map(([chave]) => [chave, $('modelo_' + chave).value.trim()])),
   };
@@ -1095,11 +1218,6 @@ function preencherFormulario(c) {
   $('dashySeletorCard').value = c.dashySeletorCard || '';
   $('modoTeste').checked = Boolean(c.modoTeste);
   $('ponteUrl').value = c.ponteUrl || '';
-  const xp = c.dashyXpNota || {};
-  $('xpNotaBotao').value = xp.botao || '';
-  $('xpNotaTitulo').value = xp.titulo || '';
-  $('xpNotaCampo').value = xp.campo || '';
-  $('xpNotaSalvar').value = xp.salvar || '';
   preencherModelosNoFormulario(c);
 }
 
@@ -1210,7 +1328,7 @@ async function gerarToken() {
 // ---------- Início ----------
 
 async function iniciar() {
-  const chaves = ['arquivo', 'cabecalho', 'colRegistro', 'contatos', 'atual', 'ultimaChamada', 'filtroEtapa', 'ignoradas', 'config'];
+  const chaves = ['arquivo', 'cabecalho', 'colRegistro', 'contatos', 'atual', 'ultimaChamada', 'filtroEtapa', 'ignoradas', 'config', 'proximaAcao'];
   const salvo = await armazenamento.get(chaves).catch(() => ({}));
   // Listas salvas pela versão anterior não tinham estes campos
   const contatos = (salvo.contatos || []).map((c) => ({
@@ -1224,6 +1342,7 @@ async function iniciar() {
     contatos,
     atual: Number.isInteger(salvo.atual) ? salvo.atual : -1,
     ultimaChamada: salvo.ultimaChamada || '',
+    proximaAcao: salvo.proximaAcao || null,
     filtroEtapa: salvo.filtroEtapa || '',
     ignoradas: salvo.ignoradas || 0,
     config: {
@@ -1261,15 +1380,17 @@ async function iniciar() {
   $('btnExportarFim').addEventListener('click', exportar);
   $('filtroEtapa').addEventListener('change', async (e) => {
     estado.filtroEtapa = e.target.value;
-    await salvar();
     render();
+    await salvar();
   });
-  $('btnIniciar').addEventListener('click', ligarParaProximo);
+  $('btnIniciar').addEventListener('click', () => comTrava(ligarParaProximo));
   $('btnNaoAtendeu').addEventListener('click', naoAtendeu);
   $('btnAtendeu').addEventListener('click', () => abrirAnotacao('Atendeu'));
   $('btnAgendou').addEventListener('click', () => abrirAnotacao('Agendou'));
   $('btnDescartar').addEventListener('click', () => abrirAnotacao('Descartado'));
   $('btnWhatsapp').addEventListener('click', abrirWhatsapp);
+  $('proximaData').addEventListener('change', aoMudarProxima);
+  $('proximaHora').addEventListener('change', aoMudarProxima);
   $('modeloWpp').addEventListener('change', trocarModeloWhatsapp);
   $('btnEnviarWpp').addEventListener('click', enviarWhatsapp);
   $('btnVoltarWpp').addEventListener('click', () => { tela.wpp = false; render(); });
@@ -1293,8 +1414,8 @@ async function iniciar() {
     $('modoTeste').addEventListener('change', () => { estado.config.modoTeste = $('modoTeste').checked; render(); });
     $('rotuloModoTeste').querySelector('span').innerHTML =
       '<strong>Modo teste:</strong> não faz ligações (vale só nesta tela e desliga ao recarregar). Serve para testar os botões e as tarefas no Dashy.';
-    $('textoDashyTarefa').textContent = 'Quando não atender, pedir no Dashy a tarefa "Ligação - Nova Tentativa" para o dia seguinte. ' +
-      'Quem cria é a extensão da Discadora no PC, com o Chrome e o Dashy abertos (em até 30 s).';
+    $('textoDashyTarefa').textContent = 'Registrar no Dashy a atividade de cada resultado (Não atendeu, Atendeu, Agendou, Descartado e WhatsApp), ' +
+      'com a próxima ação na data e hora fixadas. Quem registra é a extensão da Discadora no PC, com o Chrome e o Dashy abertos (em até 30 s).';
     $('dashyTarefa').addEventListener('change', salvarConfig);
     setInterval(() => { if (tela.ponte?.ativa) atualizarPonte(); }, 30000);
   }

@@ -10,8 +10,8 @@
  *  - grava "Data/hora da ligação", "Resultado", "Anotação" e "Reunião agendada" nas
  *    colunas ao lado dos dados.
  *
- * Ponte com o Dashy CRM: com a opção ligada, cada "Não atendeu" (tarefa de nova tentativa),
- * cada Atendeu/Agendou/Descartou (nota) e cada WhatsApp enviado vira um pedido na aba
+ * Ponte com o Dashy CRM: com a opção ligada, cada resultado (Não atendeu, Atendeu, Agendou,
+ * Descartado) e cada WhatsApp enviado vira um pedido de atividade (com a próxima ação) na aba
  * "Fila Dashy". A extensão do Chrome, no PC com o Dashy aberto, busca os pedidos por este
  * mesmo link (?acao=fila), cria a tarefa "Ligação - Nova Tentativa" no Dashy e devolve o
  * resultado (?acao=concluir). O link só responde para a sua conta Google.
@@ -27,14 +27,14 @@
  */
 
 // Precisa ser igual ao VERSAO do Discadora.html (a tela avisa se não for)
-const VERSAO = '1.7.0';
+const VERSAO = '1.8.0';
 const API4COM = 'https://api.api4com.com/api/v1';
 const TITULOS_REGISTRO = {
   ligadoEm: 'Data/hora da ligação', resultado: 'Resultado', anotacao: 'Anotação', agendamento: 'Reunião agendada',
 };
 const GATEWAY = 'discadora-life';
 const ABA_FILA = 'Fila Dashy';
-const CAB_FILA = ['ID', 'Pedido em', 'Nome', 'Telefone', 'Dia', 'Horário', 'Situação', 'Detalhe', 'Atualizado em', 'Tipo', 'Título', 'Texto'];
+const CAB_FILA = ['ID', 'Pedido em', 'Nome', 'Telefone', 'Dia', 'Horário', 'Situação', 'Detalhe', 'Atualizado em', 'Tipo', 'Título', 'Texto', 'Próxima ação', 'Canal'];
 const TITULO_PADRAO = 'Ligação - Nova Tentativa';
 
 function doGet(e) {
@@ -198,7 +198,8 @@ function gerarToken(email, senha) {
 
 /**
  * Pede uma ação no Dashy (se a ponte estiver ligada). A extensão no PC executa.
- * acao = { tipo: 'tarefa', titulo?, quando: { ano, mes, dia, hora } }  ou  { tipo: 'nota', titulo, texto }
+ * acao = { tipo: 'atividade', titulo, texto, canal, proxima: { titulo, quando: { ano, mes, dia, hora } } }
+ *   (versões anteriores: { tipo: 'tarefa', titulo?, quando }  ou  { tipo: 'nota', titulo, texto })
  */
 function pedirAcaoDashy(lead, acao) {
   if (PropertiesService.getUserProperties().getProperty('DASHY_PONTE') !== 'sim') return { pedida: false };
@@ -207,13 +208,14 @@ function pedirAcaoDashy(lead, acao) {
   try {
     const fila = abaFila_();
     const id = `t${Date.now()}${Math.floor(Math.random() * 1000)}`;
-    const q = acao.quando;
+    const q = acao.tipo === 'atividade' ? acao.proxima && acao.proxima.quando : acao.quando;
     const dia = q ? `${dois_(q.dia)}/${dois_(q.mes)}/${q.ano}` : '';
     const linha = fila.getLastRow() + 1;
     fila.getRange(linha, 4, 1, 3).setNumberFormat('@'); // telefone, dia e horário como texto
     fila.getRange(linha, 1, 1, CAB_FILA.length).setValues([[
       id, new Date(), textoSeguro_(lead.nome), String(lead.telefone || ''), dia, q ? q.hora : '', 'pendente', '', new Date(),
-      acao.tipo === 'nota' ? 'nota' : 'tarefa', textoSeguro_(acao.titulo || TITULO_PADRAO), textoSeguro_(acao.texto || ''),
+      ['nota', 'atividade'].includes(acao.tipo) ? acao.tipo : 'tarefa', textoSeguro_(acao.titulo || TITULO_PADRAO), textoSeguro_(acao.texto || ''),
+      textoSeguro_((acao.proxima && acao.proxima.titulo) || ''), acao.canal || '',
     ]]);
     return { pedida: true, id };
   } finally {
@@ -279,11 +281,13 @@ function pegarPendentes_(max) {
       const atualizado = l[8] instanceof Date ? l[8].getTime() : 0;
       if (!(l[6] === 'pendente' || (l[6] === 'executando' && agora - atualizado > 10 * 60000))) return;
       const [d, m, a] = String(l[4]).split('/').map(Number);
-      const tipo = l[9] === 'nota' ? 'nota' : 'tarefa';
+      const tipo = ['nota', 'atividade'].includes(l[9]) ? l[9] : 'tarefa';
+      const quando = tipo === 'nota' ? null : { ano: a, mes: m, dia: d, hora: String(l[5]) };
       tarefas.push({
         id: String(l[0]), tipo, nome: String(l[2]), telefone: String(l[3]), numero: digitos_(l[3]),
-        titulo: String(l[10] || TITULO_PADRAO), texto: String(l[11] || ''),
-        quando: tipo === 'tarefa' ? { ano: a, mes: m, dia: d, hora: String(l[5]) } : null,
+        titulo: String(l[10] || TITULO_PADRAO), texto: String(l[11] || ''), quando,
+        proxima: tipo === 'atividade' ? { titulo: String(l[12] || ''), quando } : null,
+        canal: String(l[13] || ''),
       });
       fila.getRange(i + 2, 7, 1, 3).setValues([['executando', '', new Date()]]);
     });

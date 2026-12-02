@@ -1,7 +1,10 @@
 // Discadora LIFE — integração com o Dashy CRM (roda dentro da aba do Dashy, onde o
 // usuário já está logado). Só age quando o painel da Discadora pede, pela conexão
 // "discadora-dashy":
-//  - criarTarefa: procura o lead na barra de pesquisa, abre Atividade → Adicionar tarefa,
+//  - criarAtividade: procura o lead, abre a aba Atividade e registra a atividade (título do
+//    evento, detalhes, canal) com a próxima ação (título, data e hora) — usada em Não atendeu,
+//    Atendeu, Agendou, Descartado e WhatsApp;
+//  - criarTarefa (versões anteriores): procura o lead na barra de pesquisa, abre Atividade → Adicionar tarefa,
 //    preenche o título, escolhe o dia e o horário e clica em Adicionar;
 //  - criarNota: procura o lead, abre Atividade e registra uma nota (título + texto), usada
 //    em Atendeu, Agendou, Descartou e no WhatsApp enviado;
@@ -31,6 +34,10 @@
     },
     adicionar: '/html/body/div[3]/div/div/div[2]/div[2]/main/div[7]/div/div[20]/div[2]/button[2]',
     dados: '/html/body/div[3]/div/div/div[1]/div[1]/div[4]/span[3]',
+    // Formulário de atividade (aba Atividade = primeira aba da ficha)
+    abaRegistro: '/html/body/div[3]/div/div/div[2]/div[1]/div[1]/button[1]',
+    formAtividade: '/html/body/div[3]/div/div/div[2]/div[2]/main/div[3]/form',
+    popoverData: '/html/body/div[4]/div/div',
     nome: '/html/body/div[3]/div/div/div[1]/div[1]/div[2]/h2',
     telefone: '/html/body/div[3]/div/div/div[1]/div[1]/div[3]/button/span',
     origem: '/html/body/div[3]/div/div/div[2]/div[2]/main/div[9]/dl/div[4]/dd/span',
@@ -322,7 +329,76 @@
     return { ok: true, confirmado };
   }
 
-  // ---------- Criar uma nota (atividade) ----------
+  // ---------- Registrar uma atividade (com a próxima ação) ----------
+
+  // atividade = { lead, titulo, detalhes, canal: 'ligacao' | 'whatsapp', proxima: { titulo, quando: { ano, mes, dia, hora } } }
+  async function criarAtividade({ lead, titulo, detalhes, canal, proxima }) {
+    const busca = await abrirPelaBusca(lead);
+    const no = (caminho, base) => porXPath(caminho, base);
+
+    // 1) Aba Atividade
+    const aba = await esperar(() => seVisivel(porXPath(XP.abaRegistro)), 4000);
+    if (!aba) throw new ErroPasso('atividade', 'Não achei a aba "Atividade" do lead no Dashy.');
+    clicar(aba);
+    const form = await esperar(() => seVisivel(porXPath(XP.formAtividade)), 4000);
+    if (!form) throw new ErroPasso('atividade', 'O formulário de atividade não apareceu.');
+
+    // 2) Canal (WhatsApp pelo XPath informado; ligação, se houver um botão com esse nome)
+    const canais = [...(no('./div[2]', form)?.querySelectorAll('button') || [])].filter(visivel);
+    const descricao = (b) => `${b.textContent} ${b.title || ''} ${b.getAttribute('aria-label') || ''}`;
+    if (canal === 'whatsapp') {
+      const whats = canais.find((b) => /whats/i.test(descricao(b))) || no('./div[2]/button[1]', form);
+      if (!whats) throw new ErroPasso('canal', 'Não achei o botão do WhatsApp no formulário de atividade.');
+      clicar(whats);
+    } else {
+      const ligacao = canais.find((b) => /liga[cç][aã]o|telefon|chamada/i.test(descricao(b)));
+      if (ligacao) clicar(ligacao);
+    }
+    await pausa(200);
+
+    // 3) Título do evento e detalhes
+    const campoTitulo = no('./input', form);
+    const campoDetalhes = no('./textarea', form);
+    if (!campoTitulo) throw new ErroPasso('título', 'Não achei o campo de título da atividade.');
+    digitar(campoTitulo, titulo);
+    if (campoDetalhes) digitar(campoDetalhes, detalhes || '');
+
+    // 4) Próxima ação: título, data e hora
+    const campoProxima = no('./div[3]/input', form);
+    const botaoData = no('./div[3]/button', form);
+    if (!campoProxima || !botaoData) throw new ErroPasso('próxima ação', 'Não achei os campos da próxima ação.');
+    digitar(campoProxima, proxima.titulo);
+    clicar(botaoData);
+    const nav = await esperar(() => seVisivel(porXPath(XP.calendarioNav)), 4000);
+    if (!nav) throw new ErroPasso('calendário', 'O calendário da próxima ação não abriu.');
+    const popover = porXPath('/html/body/div[4]') || nav.parentElement;
+    const q = proxima.quando;
+    if (!(await escolherDia(popover, q))) {
+      throw new ErroPasso('calendário', `Não consegui escolher o dia ${dois(q.dia)}/${dois(q.mes)} no calendário.`);
+    }
+    const horas = porXPath(XP.popoverData) || popover;
+    const hora = botaoPorTexto(horas, new RegExp(`^${q.hora}$`)) || botaoPorTexto(popover, new RegExp(`^${q.hora}$`));
+    if (!hora) throw new ErroPasso('horário', `O Dashy não oferece o horário ${q.hora} para a próxima ação.`);
+    clicar(hora);
+    await pausa(400);
+    if (seVisivel(porXPath(XP.calendarioNav))) {
+      clicar(campoProxima); // clicar fora fecha só o calendário
+      if (!(await esperar(() => !seVisivel(porXPath(XP.calendarioNav)), 1500))) tecla('Escape');
+    }
+
+    // 5) Registrar
+    const registrar = no('./div[4]/button', form) || botaoPorTexto(form, /registrar|salvar/i);
+    if (!registrar) throw new ErroPasso('registrar', 'Não achei o botão de registrar a atividade.');
+    clicar(registrar);
+    const confirmado = Boolean(await esperar(() => !form.isConnected || campoTitulo.value === '' ||
+      semAcento(porXPath(XP.gaveta)?.textContent).includes(semAcento(titulo)), 4000));
+
+    await fecharGaveta();
+    digitar(busca, '');
+    return { ok: true, confirmado };
+  }
+
+  // ---------- Criar uma nota (versão 1.7) ----------
 
   // Escreve num campo de texto comum ou num editor (contenteditable)
   function preencher(campo, texto) {
@@ -514,10 +590,11 @@
     let cancelado = false;
     porta.onMessage.addListener((msg) => {
       if (msg.tipo === 'cancelar') { cancelado = true; return; }
-      if (!['criarTarefa', 'criarNota', 'lerPipeline'].includes(msg.tipo)) return;
+      if (!['criarAtividade', 'criarTarefa', 'criarNota', 'lerPipeline'].includes(msg.tipo)) return;
       fila = fila.then(async () => {
         try {
-          const resultado = msg.tipo === 'criarTarefa' ? await criarTarefa(msg)
+          const resultado = msg.tipo === 'criarAtividade' ? await criarAtividade(msg)
+            : msg.tipo === 'criarTarefa' ? await criarTarefa(msg)
             : msg.tipo === 'criarNota' ? await criarNota(msg)
               : { ok: true, ...(await lerPipeline(msg, porta, () => cancelado)) };
           porta.postMessage({ tipo: 'fim', ...resultado });

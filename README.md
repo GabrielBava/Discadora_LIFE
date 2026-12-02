@@ -4,7 +4,7 @@ Painel que percorre a sua planilha de leads, um contato por vez, ligando pela **
 
 - **Planilha Google (recomendado):** a Discadora abre por um link do Google, no celular ou no PC, lê os leads direto da planilha e grava os registros nas colunas ao lado. Ramal e token ficam salvos na sua conta Google.
 - **Site (Vercel):** abre pelo link do site; você importa a planilha (.xlsx/.csv) e exporta com os registros. É de uso pessoal: usa o token guardado na Vercel e o ramal 1204 como padrão. Para a equipe, use a Planilha Google.
-- **Extensão do Chrome/Edge:** painel na lateral do navegador. É a única que conversa com o **Dashy CRM**: lê o pipeline e, quando o lead não atende, cria a tarefa de nova tentativa no Dashy.
+- **Extensão do Chrome/Edge:** painel na lateral do navegador. É a única que conversa com o **Dashy CRM**: lê o pipeline e registra no Dashy uma **atividade** para cada resultado, com a **próxima ação**.
 
 **O que ela faz:**
 
@@ -18,10 +18,10 @@ Painel que percorre a sua planilha de leads, um contato por vez, ligando pela **
    - **Agendou** (em destaque): pede a **data e a hora da reunião** e uma observação opcional.
    - **Descartar**: registra o lead como descartado e abre um campo para escrever o motivo.
 
-   Em Atendeu, Agendou e Descartar, você escolhe **Salvar e ligar para o próximo** ou **Só salvar** (para pausar).
+   Em Atendeu, Agendou e Descartar, você escolhe **Salvar e ligar para o próximo** ou **Só salvar** (para pausar). Enquanto um resultado está sendo gravado, os botões ficam travados: um clique duplo não registra duas vezes nem pula um lead.
 6. Nada é discado sem o seu clique. Os registros vão para as colunas **Data/hora da ligação, Resultado, Anotação e Reunião agendada** (na Planilha Google, direto na planilha; no site e na extensão, pelo botão **Exportar planilha**).
 7. **Escolher o lead:** abaixo dos botões fica a lista **"Escolher lead para ligar"**, com todos os leads da etapa, uma busca por nome ou telefone e um **ícone de telefone** ao lado de cada nome. Tocar no telefone carrega o lead no cartão e liga. Depois, a Discadora volta a seguir a fila normal.
-8. **WhatsApp:** o ícone verde ao lado do Descartar abre a mensagem pronta. O modelo é sugerido pela etapa: Salvar contato, Primeiro contato, Reativação, V1 ou Cadência. Você pode editar o texto. **Abrir WhatsApp e registrar** abre o WhatsApp com a mensagem; com o Dashy ligado, cria a tarefa **"Nova mensagem encaminhada"** (mesmo horário de retorno da ligação) e registra a mensagem como **nota**. Os modelos e o seu nome ficam em Configurações → WhatsApp.
+8. **WhatsApp:** o ícone verde ao lado do Descartar abre a mensagem pronta. O modelo é sugerido pela etapa: Salvar contato, Primeiro contato, Reativação, V1 ou Cadência. Você pode editar o texto. **Abrir WhatsApp e registrar** abre o **WhatsApp Web** com a mensagem (na extensão, reaproveita a aba do WhatsApp Web que já estiver aberta; no celular, abre o aplicativo). Com o Dashy ligado, registra a atividade **"WhatsApp - (modelo)"** com a mensagem nos detalhes e a próxima ação **"Nova mensagem encaminhada"**. Os modelos e o seu nome ficam em Configurações → WhatsApp.
 9. Abaixo das Configurações ficam duas tabelas simples: os **10 últimos registros** (nome, etapa, telefone e status colorido: Atendeu verde, Não atendeu vermelho, Agendou laranja, Descartado cinza) e os **10 próximos** da fila da etapa escolhida. Em tela larga elas ficam lado a lado; no celular, uma embaixo da outra.
 
 > **Por que pela API e não colando o número na tela do Webphone?** O Webphone da Api4Com é uma extensão do Chrome, e o Chrome não permite que uma extensão mexa na tela de outra. A API da Api4Com faz o mesmo papel: a chamada sai do seu ramal e aparece no seu Webphone.
@@ -32,10 +32,10 @@ Painel que percorre a sua planilha de leads, um contato por vez, ligando pela **
 
 1. **Planilha Google:** cole `apps-script/Codigo.gs` e `apps-script/Discadora.html` no Apps Script da planilha, implante como App da Web (Executar como: Eu; Acesso: Somente eu) e salve o token em Configurações. Detalhes em [Planilha Google](#planilha-google-recomendado).
 2. **Extensão no PC:** carregue a pasta `extensao` em `chrome://extensions` (Modo do desenvolvedor → Carregar sem compactação). Abra uma vez o link `/exec` da Discadora nesse Chrome e deixe o Dashy aberto.
-3. **Ponte:** na Discadora do Google, Configurações → marque "Quando não atender, pedir no Dashy a tarefa…". Detalhes em [Ponte: Planilha Google + Dashy](#ponte-planilha-google--dashy).
-4. **Teste:** Configurações → Modo teste → "Ligar" → "Não atendeu" → a tarefa aparece no Dashy em até 30 s e a aba "Fila Dashy" mostra "feita".
+3. **Ponte:** na Discadora do Google, Configurações → marque "Registrar no Dashy a atividade de cada resultado…". Detalhes em [Ponte: Planilha Google + Dashy](#ponte-planilha-google--dashy).
+4. **Teste:** Configurações → Modo teste → "Ligar" → "Não atendeu" → a atividade aparece no Dashy em até 30 s e a aba "Fila Dashy" mostra "feita".
 
-O rodapé da Discadora mostra a versão (ex.: `v1.7.0 · Planilha Google`). Se os dois arquivos do Apps Script estiverem em versões diferentes, a Discadora avisa.
+O rodapé da Discadora mostra a versão (ex.: `v1.8.0 · Planilha Google`). Se os dois arquivos do Apps Script estiverem em versões diferentes, a Discadora avisa.
 
 ## Planilha Google (recomendado)
 
@@ -101,18 +101,34 @@ A extensão trabalha **na mesma aba do Dashy em que você já está logado**: o 
 
 Depois é só usar a Discadora normalmente: filtro por etapa, contagens, botões de resultado.
 
-**Não atendeu → tarefa de nova tentativa.** Ao clicar em **Não atendeu**, além de ligar para o próximo, a Discadora cria no Dashy a tarefa **"Ligação - Nova Tentativa"** para o **dia seguinte**, no próximo horário entre **12:00, 15:00 e 18:00** (ex.: agora 10:33 → amanhã 12:00; agora 16:00 → amanhã 18:00; depois das 18:00 → amanhã 18:00). O passo a passo na aba do Dashy:
+**Cada resultado vira uma atividade no Dashy, com a próxima ação.** Com o Dashy ligado (Configurações → Dashy CRM), cada botão registra no lead uma atividade (aba **Atividade** do lead):
 
-1. Busca o lead na barra de pesquisa do topo (se não achar, no filtro "Buscar lead…" do quadro).
-2. Abre o lead → **Atividade** → **Adicionar tarefa**.
-3. Preenche o título → **Data e hora** → escolhe o dia seguinte no calendário e o horário → **Adicionar**.
-4. Fecha o lead.
+| Botão | Título da atividade | Próxima ação |
+|---|---|---|
+| Não atendeu | Tentativa Ligação - Não Atendeu | Nova Tentativa - Ligação |
+| Atendeu | Tentativa Ligação - Atendeu | Retornar Contato - Ligação |
+| Agendou | Agendou | Confirmação Agenda |
+| Descartar | Ligação - Atendeu - Descartado | Preenchimento NQ |
+| WhatsApp | WhatsApp - (modelo usado) | Nova mensagem encaminhada |
 
-Um aviso verde abaixo dos botões confirma a tarefa criada. Se algo falhar, o aviso diz em qual passo e aparece **Tentar criar a tarefa de novo**. As tarefas entram em fila: se você clicar em "Não atendeu" várias vezes seguidas, elas são criadas uma de cada vez. Enquanto a tarefa está sendo criada, evite mexer na aba do Dashy.
+Os **detalhes** levam o que você escreveu: no Não atendeu, o telefone e a hora da ligação; no Atendeu e no Descartar, a anotação ou o motivo; no Agendou, a data e a hora da reunião e a observação; no WhatsApp, a mensagem enviada.
 
-**Atendeu, Agendou e Descartar criam uma nota (atividade), não uma tarefa.** A nota leva o título **"Atendeu"**, **"Agendou"** ou **"Descartou"** e, abaixo, o texto da anotação; no Agendou, também a data e a hora da reunião. Para isso, a Discadora abre Atividade no lead e procura o botão de nova nota, o campo de texto e o botão de salvar. Se o Dashy usar outros nomes, cole os XPaths em **Configurações → Dashy CRM → XPaths da nota**. A opção pode ser desligada em **Configurações → Dashy CRM**.
+**Data e hora da próxima ação.** Acima do botão de ligar fica o campo **"Próxima ação no Dashy · fica fixada"**, com data e horário:
 
-**Modo teste** (Configurações → Dashy CRM): a Discadora faz tudo (mostra o lead, os botões, cria a tarefa no Dashy), mas **não liga para ninguém**. Uma faixa amarela no topo avisa que ele está ligado. Use para conferir as tarefas no Dashy sem ligar para clientes, e desligue depois.
+- Começa no próximo horário livre a partir de agora (de **30 em 30 minutos**, entre **08:00 e 20:00**; depois das 20:00, amanhã às 08:00).
+- Você pode mudar a data e o horário. O valor **fica fixado** (inclusive ao fechar e reabrir) e vale para **todas** as próximas ações registradas, até você mudar de novo.
+- Nunca fica no passado: a data mínima é hoje e, no dia de hoje, só aparecem horários que ainda não passaram. Se o valor fixado ficar no passado (por exemplo, no dia seguinte), a Discadora volta para o próximo horário livre e avisa.
+
+O passo a passo na aba do Dashy:
+
+1. Busca o lead na barra de pesquisa do topo (se não achar, no filtro "Buscar lead…" do quadro) e abre o lead.
+2. Clica na aba **Atividade**; escolhe o canal (**WhatsApp** no envio de WhatsApp; **Ligação**, se o Dashy tiver esse botão, nos demais).
+3. Preenche o **título** e os **detalhes**; preenche o **título da próxima ação**, abre **data/hora**, escolhe o dia no calendário e o horário.
+4. Clica em **Registrar** e fecha o lead.
+
+Um aviso verde abaixo dos botões confirma a atividade registrada (título, lead, próxima ação e data). Se algo falhar, o aviso diz em qual passo e aparece **Tentar registrar no Dashy de novo**. Os pedidos entram em fila: se você clicar em vários resultados seguidos, eles são registrados um de cada vez. Enquanto a atividade está sendo registrada, evite mexer na aba do Dashy. A opção pode ser desligada em **Configurações → Dashy CRM**.
+
+**Modo teste** (Configurações → Dashy CRM): a Discadora faz tudo (mostra o lead, os botões, registra as atividades no Dashy), mas **não liga para ninguém**. Uma faixa amarela no topo avisa que ele está ligado. Use para conferir as atividades no Dashy sem ligar para clientes, e desligue depois.
 
 Os caminhos usados (XPath) vieram das telas do Dashy. Se o Dashy mudar a tela, o aviso mostra qual passo não foi encontrado.
 
@@ -120,16 +136,16 @@ Os caminhos usados (XPath) vieram das telas do Dashy. Se o Dashy mudar a tela, o
 
 ## Ponte: Planilha Google + Dashy
 
-Com a ponte, você usa a **Discadora do Google** (no PC ou no celular) e as tarefas de nova tentativa são criadas no Dashy pela **extensão, num PC que fica ligado** com o Chrome e o Dashy abertos.
+Com a ponte, você usa a **Discadora do Google** (no PC ou no celular) e as atividades são registradas no Dashy pela **extensão, num PC que fica ligado** com o Chrome e o Dashy abertos.
 
 Como funciona:
 
-1. Ao clicar em **Não atendeu** (tarefa de nova tentativa), em **Atendeu/Agendou/Descartar** (nota) ou ao enviar um **WhatsApp** (tarefa "Nova mensagem encaminhada" + nota) na Discadora do Google, o pedido vai para uma aba da planilha, **"Fila Dashy"**, com nome, telefone, dia, horário, situação, tipo, título e texto.
+1. Ao clicar em **Não atendeu**, **Atendeu**, **Agendou**, **Descartar** ou ao enviar um **WhatsApp** na Discadora do Google, o pedido de atividade vai para uma aba da planilha, **"Fila Dashy"**, com nome, telefone, dia e horário da próxima ação, situação, tipo, título, detalhes, título da próxima ação e canal.
 2. A cada **30 segundos**, a extensão do PC busca os pedidos pelo link `/exec` da sua Discadora. Esse link só responde para a sua conta Google.
-3. Para cada pedido, ela traz a aba do Dashy para a frente por alguns segundos, cria a tarefa (mesmo passo a passo da extensão) e volta para a aba onde você estava. O Chrome "congela" abas em segundo plano, por isso a aba precisa vir para a frente.
+3. Para cada pedido, ela traz a aba do Dashy para a frente por alguns segundos, registra a atividade (mesmo passo a passo da extensão) e volta para a aba onde você estava. O Chrome "congela" abas em segundo plano, por isso a aba precisa vir para a frente.
 4. A situação na "Fila Dashy" muda para **feita** ou **erro** (com o motivo). Se o Dashy não estiver aberto no PC, o pedido continua **pendente** até ele ser aberto.
 
-A Discadora do Google avisa quando algo não vai bem: a extensão do PC não se conectou (ou sumiu há alguns minutos), o Dashy não está aberto no PC, ou houve tarefas com erro nas últimas 24 h.
+A Discadora do Google avisa quando algo não vai bem: a extensão do PC não se conectou (ou sumiu há alguns minutos), o Dashy não está aberto no PC, ou houve pedidos com erro nas últimas 24 h.
 
 **Configurar (uma vez):**
 
@@ -137,9 +153,9 @@ A Discadora do Google avisa quando algo não vai bem: a extensão do PC não se 
 2. No PC que vai ficar ligado, instale ou atualize a **extensão** (Recarregar em `chrome://extensions`).
 3. Nesse Chrome, logado na **conta Google dona da planilha**, abra uma vez o link `/exec` da Discadora. A extensão reconhece o link sozinha. Se precisar, cole o link em Configurações da extensão → Dashy CRM.
 4. Abra o **Dashy** (logado) nesse mesmo Chrome e deixe aberto.
-5. Na Discadora do Google: **Configurações → marque "Quando não atender, pedir no Dashy a tarefa…"**.
+5. Na Discadora do Google: **Configurações → marque "Registrar no Dashy a atividade de cada resultado…"**.
 
-**Testar sem ligar para ninguém:** na Discadora do Google, **Configurações → Modo teste**. Ela mostra o lead e os botões sem ligar, e "Não atendeu" pede a tarefa normalmente. O Modo teste desliga sozinho ao recarregar a página.
+**Testar sem ligar para ninguém:** na Discadora do Google, **Configurações → Modo teste**. Ela mostra o lead e os botões sem ligar, e "Não atendeu" pede a atividade normalmente. O Modo teste desliga sozinho ao recarregar a página.
 
 ## Publicar como site na Vercel
 
@@ -227,7 +243,7 @@ Segue a documentação oficial ("Integração utilizando Webphone API4COM", em d
 
 ## Privacidade
 
-A planilha, os registros das ligações, o ramal e o token ficam salvos **só neste navegador**. A Discadora só se comunica com a Api4Com (`api.api4com.com`; no site, passando pelas funções `api/` da Vercel), e só em dois momentos: ao gerar o token e ao pedir cada ligação. Junto com o pedido de ligação vão só o ramal e o número do lead (sem nome, etapa ou campanha).
+A planilha, os registros das ligações, o ramal e o token ficam salvos **só neste navegador**. Para ligar, a Discadora só se comunica com a Api4Com (`api.api4com.com`; no site, passando pelas funções `api/` da Vercel), e só em dois momentos: ao gerar o token e ao pedir cada ligação. Junto com o pedido de ligação vão só o ramal e o número do lead (sem nome, etapa ou campanha). Com o Dashy ligado, a extensão preenche as atividades na aba do Dashy em que você já está logado, e o WhatsApp abre com o número e a mensagem no WhatsApp Web (ou no aplicativo, no celular).
 
 ## Arquivos
 
@@ -245,7 +261,7 @@ extensao/
   modelo/              modelo da planilha (.xlsx)
   manifest.json        configuração da extensão do Chrome
   background.js        abre o painel ao clicar no ícone e faz a ponte com a Planilha Google (a cada 30 s)
-  dashy.js             roda na aba do Dashy: lê o pipeline e cria a tarefa de nova tentativa
+  dashy.js             roda na aba do Dashy: lê o pipeline e registra as atividades
   dashy-conexao.js     conversa com a aba do Dashy (usado pelo painel e pela ponte)
   ponte-captura.js     reconhece o link da Discadora do Google para a ponte
 ```

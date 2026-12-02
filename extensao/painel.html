@@ -74,6 +74,15 @@
   </section>
 
   <section class="controles">
+    <div id="caixaProxima" class="caixa-proxima" hidden>
+      <label for="proximaData" class="sobretitulo escuro">Próxima ação no Dashy · fica fixada</label>
+      <div class="linha-proxima">
+        <input id="proximaData" type="date" aria-label="Data da próxima ação">
+        <select id="proximaHora" aria-label="Hora da próxima ação"></select>
+      </div>
+      <p id="avisoProxima" class="info" hidden></p>
+    </div>
+
     <button id="btnIniciar" class="btn principal" type="button" hidden>
       <span id="txtIniciar">Ligar para o próximo</span>
       <span class="seta" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h13m-5-6 6 6-6 6"/></svg></span>
@@ -139,7 +148,7 @@
 
     <div id="caixaDashy" class="caixa-dashy" hidden>
       <p id="statusDashy"></p>
-      <button id="btnRepetirDashy" class="link link-esquerda" type="button" hidden>Tentar criar a tarefa de novo</button>
+      <button id="btnRepetirDashy" class="link link-esquerda" type="button" hidden>Tentar registrar no Dashy de novo</button>
     </div>
 
     <div id="caixaFim" class="caixa-fim" hidden>
@@ -194,10 +203,10 @@
       <fieldset id="cfgDashy" class="cfg-dashy" hidden>
         <legend>Dashy CRM</legend>
         <label id="rotuloModoTeste" class="linha"><input id="modoTeste" type="checkbox">
-          <span><strong>Modo teste:</strong> não faz ligações. Serve para testar os botões e as tarefas no Dashy sem ligar para o cliente.</span>
+          <span><strong>Modo teste:</strong> não faz ligações. Serve para testar os botões e as atividades no Dashy sem ligar para o cliente.</span>
         </label>
         <label class="linha"><input id="dashyTarefa" type="checkbox">
-          <span id="textoDashyTarefa">Quando não atender, criar no Dashy a tarefa "Ligação - Nova Tentativa" para o dia seguinte (12:00, 15:00 ou 18:00, o próximo horário)</span>
+          <span id="textoDashyTarefa">Registrar no Dashy a atividade de cada resultado (Não atendeu, Atendeu, Agendou, Descartado e WhatsApp), com a próxima ação na data e hora fixadas na Discadora</span>
         </label>
         <label id="rotuloSeletorCard">Seletor dos cards do pipeline (opcional; vazio = automático)
           <input id="dashySeletorCard" type="text" placeholder="automático">
@@ -206,14 +215,6 @@
           <input id="ponteUrl" type="text" placeholder="https://script.google.com/macros/s/.../exec">
         </label>
         <p id="statusPonte" class="info" hidden></p>
-        <details id="rotuloXpNota" class="login">
-          <summary>XPaths da nota no Dashy (opcional)</summary>
-          <p class="info">Deixe vazio para a Discadora procurar sozinha. Se a nota não for criada, copie aqui os XPaths da aba Atividade do lead.</p>
-          <label>Botão de nova nota <input id="xpNotaBotao" type="text"></label>
-          <label>Campo do título da nota <input id="xpNotaTitulo" type="text"></label>
-          <label>Campo do texto da nota <input id="xpNotaCampo" type="text"></label>
-          <label>Botão de salvar a nota <input id="xpNotaSalvar" type="text"></label>
-        </details>
       </fieldset>
 
       <fieldset class="cfg-dashy">

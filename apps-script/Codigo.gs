@@ -1,5 +1,5 @@
 /**
- * Discadora LIFE — versão Planilhas Google (Google Apps Script).
+ * Discadora Life (Grupo Life Brasil) — versão Planilhas Google (Google Apps Script).
  *
  * Cole este arquivo em Extensões → Apps Script da planilha de leads, junto com o
  * arquivo HTML "Discadora". Ele:
@@ -8,7 +8,12 @@
  *  - liga pela API da Api4Com com o token salvo na sua conta Google; o ramal é descoberto
  *    pelo próprio token (e buscado de novo se mudar), então cada colaborador só cola o token;
  *  - grava "Data/hora da ligação", "Resultado", "Anotação" e "Reunião agendada" nas
- *    colunas ao lado dos dados.
+ *    colunas ao lado dos dados e, quando a ligação termina, os dados dela que a Api4Com
+ *    devolve (ID, ramal, início, fim, duração, motivo do desligamento e gravação);
+ *  - consulta a lista de chamadas da Api4Com (GET /calls) para o modo automático e para
+ *    contar as tentativas de contato de cada lead;
+ *  - guarda os leads marcados para não ligar na aba "Não ligar" (pelo telefone, então a
+ *    marcação continua quando a base muda).
  *
  * Ponte com o Dashy CRM: com a opção ligada, cada resultado (Não atendeu, Atendeu, Agendou,
  * Descartado) e cada WhatsApp enviado vira um pedido de atividade (com a próxima ação) na aba
@@ -27,12 +32,20 @@
  */
 
 // Precisa ser igual ao VERSAO do Discadora.html (a tela avisa se não for)
-const VERSAO = '1.8.0';
+const VERSAO = '1.9.0';
 const API4COM = 'https://api.api4com.com/api/v1';
 const TITULOS_REGISTRO = {
   ligadoEm: 'Data/hora da ligação', resultado: 'Resultado', anotacao: 'Anotação', agendamento: 'Reunião agendada',
 };
+// Dados da ligação (GET /calls da Api4Com), em colunas criadas quando chegam
+const TITULOS_LIGACAO = {
+  id: 'ID da ligação', ramal: 'Ramal', inicio: 'Início da ligação', fim: 'Fim da ligação',
+  duracao: 'Duração', motivo: 'Motivo do desligamento', gravacao: 'Gravação',
+};
 const GATEWAY = 'discadora-life';
+const ABA_NAO_LIGAR = 'Não ligar';
+const CAB_NAO_LIGAR = ['Telefone', 'Nome', 'Marcado em'];
+const CONTAGEM_PADRAO = '2026-09-01';
 const ABA_FILA = 'Fila Dashy';
 const CAB_FILA = ['ID', 'Pedido em', 'Nome', 'Telefone', 'Dia', 'Horário', 'Situação', 'Detalhe', 'Atualizado em', 'Tipo', 'Título', 'Texto', 'Próxima ação', 'Canal'];
 const TITULO_PADRAO = 'Ligação - Nova Tentativa';
@@ -46,7 +59,7 @@ function doGet(e) {
     return ContentService.createTextOutput(JSON.stringify(resposta)).setMimeType(ContentService.MimeType.JSON);
   }
   return HtmlService.createHtmlOutputFromFile('Discadora')
-    .setTitle('Discadora LIFE')
+    .setTitle('Discadora Life · Grupo Life Brasil')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
@@ -57,6 +70,9 @@ function lerPlanilha() {
   const aba = aba_();
   const linhas = aba.getDataRange().getValues().map((linha) => linha.map(texto_));
   const config = config_();
+  const props = PropertiesService.getUserProperties();
+  let modelos = null;
+  try { modelos = JSON.parse(props.getProperty('MODELOS_WPP') || 'null'); } catch (e) { /* modelos padrão */ }
   return {
     nome: `${planilha.getName()} · ${aba.getName()}`,
     linhas,
@@ -64,8 +80,10 @@ function lerPlanilha() {
     tokenSalvo: Boolean(config.token),
     ponte: statusPonte(),
     versao: VERSAO,
-    consultor: PropertiesService.getUserProperties().getProperty('CONSULTOR') || '',
-    modelosWhatsapp: JSON.parse(PropertiesService.getUserProperties().getProperty('MODELOS_WPP') || 'null'),
+    consultor: props.getProperty('CONSULTOR') || '',
+    modelosWhatsapp: modelos,
+    contagemDesde: props.getProperty('CONTAGEM_DESDE') || CONTAGEM_PADRAO,
+    naoLigar: lerNaoLigar_(),
   };
 }
 
@@ -74,7 +92,8 @@ function lerPlanilha() {
 /**
  * Liga para o lead e grava a data/hora do disparo na planilha.
  * ref = { linha, numero, colTelefone } (o servidor confere a linha pelo telefone).
- * dados = { telefone } no formato +55DDDNUMERO.
+ * dados = { telefone, callRef } (telefone no formato +55DDDNUMERO; callRef vai nos metadados
+ * da ligação e ajuda a achá-la na lista de chamadas). Devolve { ligadoEm, ramal, id }.
  */
 function discar(ref, dados) {
   const config = config_();
@@ -99,13 +118,13 @@ function discar(ref, dados) {
     let ramal = config.ramal || atualizarRamal_(config.token);
     if (!ramal) return { erro: 'Não encontrei o seu ramal na Api4Com. Confira se o token é do seu usuário (com plano ativo).' };
 
-    let resposta = ligar_(config.token, ramal, dados.telefone);
+    let resposta = ligar_(config.token, ramal, dados.telefone, dados.callRef);
     if (resposta.getResponseCode() === 404) {
       // Ramal não encontrado: ele mudou. Busca o atual pelo token e tenta uma vez de novo.
       const novo = atualizarRamal_(config.token);
       if (novo && novo !== ramal) {
         ramal = novo;
-        resposta = ligar_(config.token, ramal, dados.telefone);
+        resposta = ligar_(config.token, ramal, dados.telefone, dados.callRef);
       }
     }
     const status = resposta.getResponseCode();
@@ -118,16 +137,17 @@ function discar(ref, dados) {
     const agora = new Date();
     const col = colunasRegistro_(aba);
     aba.getRange(linha, col.ligadoEm).setValue(agora).setNumberFormat('dd/mm/yyyy hh:mm');
-    return { ligadoEm: agora.getTime(), ramal };
+    return { ligadoEm: agora.getTime(), ramal, id: String(id || '') };
   } finally {
     trava.releaseLock();
   }
 }
 
 /**
- * Grava o resultado do lead. campos = { resultado, anotacao?, agendamento? }
+ * Grava o resultado do lead. campos = { resultado?, anotacao?, agendamento?, ligacao? }
  * resultado: Não atendeu, Atendeu, Agendou, Descartado ou Pulado. agendamento: data/hora da
- * reunião em milissegundos (só quando agendou).
+ * reunião em milissegundos (só quando agendou). ligacao: dados da ligação que a Api4Com
+ * devolveu { id, ramal, inicio, fim, duracao (s), motivo, gravacao }.
  */
 function registrar(ref, campos) {
   const trava = LockService.getScriptLock();
@@ -141,6 +161,7 @@ function registrar(ref, campos) {
     if (campos.agendamento) {
       aba.getRange(linha, col.agendamento).setValue(new Date(Number(campos.agendamento))).setNumberFormat('dd/mm/yyyy hh:mm');
     }
+    if (campos.ligacao) gravarLigacao_(aba, linha, campos.ligacao);
     return true;
   } finally {
     trava.releaseLock();
@@ -161,8 +182,7 @@ function salvarConfig(novo) {
   }
   if (!detectado && novo.ramal) props.setProperty('RAMAL', String(novo.ramal).trim());
   if ('dashyTarefa' in novo) props.setProperty('DASHY_PONTE', novo.dashyTarefa ? 'sim' : 'nao');
-  if ('consultor' in novo) props.setProperty('CONSULTOR', String(novo.consultor || '').trim());
-  if (novo.modelosWhatsapp) props.setProperty('MODELOS_WPP', JSON.stringify(novo.modelosWhatsapp));
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(novo.contagemDesde || ''))) props.setProperty('CONTAGEM_DESDE', novo.contagemDesde);
   const config = config_();
   return { ramal: config.ramal, tokenSalvo: Boolean(config.token), ramalDetectado: Boolean(detectado) };
 }
@@ -192,6 +212,135 @@ function gerarToken(email, senha) {
   PropertiesService.getUserProperties().setProperty('API4COM_TOKEN', token);
   const ramal = atualizarRamal_(token);
   return { tokenSalvo: true, semValidade: token !== temporario, ramal };
+}
+
+/**
+ * Modelos de WhatsApp criados pelo usuário (engrenagem na caixa do WhatsApp) e o nome dele.
+ * modelos = [{ id, titulo, texto }]. Ficam na sua conta Google.
+ */
+function salvarModelosWhatsapp(modelos, consultor) {
+  if (!Array.isArray(modelos)) throw new Error('Modelos inválidos.');
+  const limpos = modelos.slice(0, 40).map((m) => ({
+    id: String(m.id || '').slice(0, 40), titulo: String(m.titulo || '').slice(0, 60), texto: String(m.texto || '').slice(0, 2000),
+  })).filter((m) => m.titulo && m.texto);
+  const json = JSON.stringify(limpos);
+  if (json.length > 8500) throw new Error('Os modelos passaram do limite da conta Google (8.500 caracteres somados). Encurte ou apague algum.');
+  const props = PropertiesService.getUserProperties();
+  props.setProperty('MODELOS_WPP', json);
+  props.setProperty('CONSULTOR', String(consultor || '').trim().slice(0, 60));
+  return true;
+}
+
+// ---------- Lista de chamadas da Api4Com (modo automático e tentativas) ----------
+
+/**
+ * GET /calls com o filtro da tela ({ where, order, limit }). Devolve { status, reset, corpo }:
+ * a tela trata o limite de consultas (15 por minuto na Api4Com) e os erros.
+ */
+function consultarChamadas(filtro) {
+  const config = config_();
+  if (!config.token) return { status: 401, reset: 0, corpo: null };
+  const f = filtro && typeof filtro === 'object' ? filtro : {};
+  f.limit = Math.min(Math.max(Number(f.limit) || 20, 1), 100);
+  const r = UrlFetchApp.fetch(`${API4COM}/calls?page=1&filter=${encodeURIComponent(JSON.stringify(f))}`, {
+    headers: { Authorization: config.token },
+    muteHttpExceptions: true,
+  });
+  const cab = r.getHeaders() || {};
+  const reset = Number(cab['RateLimit-Reset'] || cab['ratelimit-reset'] || cab['Ratelimit-Reset'] || 0) || 0;
+  let corpo = json_(r);
+  const lista = Array.isArray(corpo) ? corpo : Array.isArray(corpo.data) ? corpo.data : null;
+  corpo = lista ? { data: lista.map(resumoChamada_), meta: corpo.meta || {} } : null;
+  return { status: r.getResponseCode(), reset, corpo };
+}
+
+// Só o que a tela usa de cada ligação
+function resumoChamada_(c) {
+  const meta = c && c.metadata && typeof c.metadata === 'object' ? c.metadata : {};
+  return {
+    id: String(c.id || ''), to: String(c.to || ''), from: String(c.from || ''),
+    started_at: c.started_at || null, ended_at: c.ended_at || null, duration: Number(c.duration) || 0,
+    hangup_cause: c.hangup_cause || '', record_url: c.record_url || '',
+    metadata: { callRef: meta.callRef || '', gateway: meta.gateway || '' },
+  };
+}
+
+// Dados da ligação nas colunas ao lado dos registros
+function gravarLigacao_(aba, linha, d) {
+  const col = colunasLigacao_(aba);
+  const data = (ms) => (ms ? new Date(Number(ms)) : '');
+  const s = Math.max(0, Math.round(Number(d.duracao) || 0));
+  const h = Math.floor(s / 3600);
+  const duracao = h ? `${h}:${dois_(Math.floor((s % 3600) / 60))}:${dois_(s % 60)}` : `${dois_(Math.floor(s / 60))}:${dois_(s % 60)}`;
+  const textos = { id: d.id, ramal: d.ramal, duracao, motivo: d.motivo, gravacao: d.gravacao };
+  Object.keys(textos).forEach((k) => {
+    aba.getRange(linha, col[k]).setNumberFormat('@').setValue(textoSeguro_(textos[k] || ''));
+  });
+  aba.getRange(linha, col.inicio).setValue(data(d.inicio)).setNumberFormat('dd/mm/yyyy hh:mm:ss');
+  aba.getRange(linha, col.fim).setValue(data(d.fim)).setNumberFormat('dd/mm/yyyy hh:mm:ss');
+}
+
+// ---------- Não ligar (aba "Não ligar": um telefone por linha) ----------
+
+/** Marca (marcar = true) ou desmarca o lead. lead = { numero, nome } */
+function marcarNaoLigar(lead, marcar) {
+  const chave = chaveTelefone_(lead && lead.numero);
+  if (!chave) throw new Error('Lead sem telefone.');
+  const trava = LockService.getScriptLock();
+  trava.waitLock(20000);
+  try {
+    const aba = abaNaoLigar_();
+    const ultima = aba.getLastRow();
+    if (ultima > 1) {
+      const valores = aba.getRange(2, 1, ultima - 1, 1).getValues();
+      for (let i = valores.length - 1; i >= 0; i--) {
+        if (chaveTelefone_(valores[i][0]) === chave) aba.deleteRow(i + 2);
+      }
+    }
+    if (marcar) {
+      const linha = aba.getLastRow() + 1;
+      aba.getRange(linha, 1).setNumberFormat('@');
+      aba.getRange(linha, 1, 1, 3).setValues([[chave, textoSeguro_(lead.nome || ''), new Date()]]);
+      aba.getRange(linha, 3).setNumberFormat('dd/mm/yyyy hh:mm');
+    }
+    return true;
+  } finally {
+    trava.releaseLock();
+  }
+}
+
+/** Tira todas as marcações */
+function limparNaoLigar() {
+  const aba = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ABA_NAO_LIGAR);
+  if (aba && aba.getLastRow() > 1) aba.deleteRows(2, aba.getLastRow() - 1);
+  return true;
+}
+
+function lerNaoLigar_() {
+  const aba = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ABA_NAO_LIGAR);
+  if (!aba || aba.getLastRow() < 2) return [];
+  return aba.getRange(2, 1, aba.getLastRow() - 1, 3).getValues()
+    .filter((l) => chaveTelefone_(l[0]))
+    .map((l) => ({ numero: chaveTelefone_(l[0]), nome: String(l[1] || ''), em: l[2] instanceof Date ? l[2].getTime() : 0 }));
+}
+
+function abaNaoLigar_() {
+  const planilha = SpreadsheetApp.getActiveSpreadsheet();
+  let aba = planilha.getSheetByName(ABA_NAO_LIGAR);
+  if (!aba) {
+    aba = planilha.insertSheet(ABA_NAO_LIGAR, planilha.getSheets().length);
+    aba.appendRow(CAB_NAO_LIGAR);
+    aba.getRange(1, 1, 1, CAB_NAO_LIGAR.length).setFontWeight('bold');
+    aba.setFrozenRows(1);
+  }
+  return aba;
+}
+
+// Telefone sem país e sem zeros na frente (mesma regra da tela)
+function chaveTelefone_(v) {
+  let d = digitos_(v == null ? '' : v).replace(/^0+/, '');
+  if ((d.length === 12 || d.length === 13) && d.indexOf('55') === 0) d = d.slice(2);
+  return d;
 }
 
 // ---------- Ponte com o Dashy (feita pela extensão no PC) ----------
@@ -327,7 +476,7 @@ function dois_(n) {
 
 // ---------- Auxiliares (o "_" no fim esconde a função da página) ----------
 
-function ligar_(token, ramal, telefone) {
+function ligar_(token, ramal, telefone, callRef) {
   return UrlFetchApp.fetch(`${API4COM}/calls`, {
     method: 'post',
     contentType: 'application/json',
@@ -336,7 +485,7 @@ function ligar_(token, ramal, telefone) {
       extension: ramal,
       caller: ramal,
       called: String(telefone),
-      metadata: { gateway: GATEWAY, callRef: `dl-${Date.now()}` },
+      metadata: { gateway: GATEWAY, callRef: String(callRef || `dl-${Date.now()}`) },
     }),
     muteHttpExceptions: true,
   });
@@ -397,7 +546,8 @@ function config_() {
 function aba_() {
   const planilha = SpreadsheetApp.getActiveSpreadsheet();
   const nome = PropertiesService.getScriptProperties().getProperty('ABA');
-  return (nome && planilha.getSheetByName(nome)) || planilha.getSheets().find((a) => a.getName() !== ABA_FILA) || planilha.getSheets()[0];
+  return (nome && planilha.getSheetByName(nome)) ||
+    planilha.getSheets().find((a) => a.getName() !== ABA_FILA && a.getName() !== ABA_NAO_LIGAR) || planilha.getSheets()[0];
 }
 
 // Datas vão em ISO (independe do fuso do aparelho); números sem notação científica
@@ -451,6 +601,25 @@ function colunasRegistro_(aba) {
     } else {
       col[chave] = proxima++;
       aba.getRange(1, col[chave]).setValue(TITULOS_REGISTRO[chave]).setFontWeight('bold');
+    }
+  });
+  return col;
+}
+
+// Colunas dos dados da ligação: usa as que já existem; senão cria depois da última coluna
+function colunasLigacao_(aba) {
+  colunasRegistro_(aba); // os registros vêm antes
+  const ultima = Math.max(aba.getLastColumn(), 1);
+  const titulos = aba.getRange(1, 1, 1, ultima).getValues()[0].map(normalizar_);
+  const col = {};
+  let proxima = ultima + 1;
+  Object.keys(TITULOS_LIGACAO).forEach((chave) => {
+    const i = titulos.indexOf(normalizar_(TITULOS_LIGACAO[chave]));
+    if (i >= 0) {
+      col[chave] = i + 1;
+    } else {
+      col[chave] = proxima++;
+      aba.getRange(1, col[chave]).setValue(TITULOS_LIGACAO[chave]).setFontWeight('bold');
     }
   });
   return col;

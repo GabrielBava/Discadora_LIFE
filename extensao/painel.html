@@ -3,27 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Discadora LIFE</title>
+  <title>Discadora Life · Grupo Life Brasil</title>
   <link rel="icon" href="icones/48.png">
   <link rel="stylesheet" href="painel.css">
 </head>
-<body>
+<body data-tema="claro">
   <p id="avisoTeste" class="aviso-teste" hidden>MODO TESTE ligado: a Discadora não está ligando para ninguém.</p>
 
   <header class="topo">
-    <div class="marca" aria-label="Grupo Life Brasil">
-      Grupo<strong>Life</strong>Brasil
-      <svg class="coracao" viewBox="0 0 32 28" aria-hidden="true">
-        <defs>
-          <linearGradient id="gradCoracao" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stop-color="#FF3B3B"/>
-            <stop offset="1" stop-color="#FF8A1F"/>
-          </linearGradient>
-        </defs>
-        <path fill="url(#gradCoracao)" d="M16 28 3.2 15.6C-.9 11.6-1 5.2 3 1.6 6.4-1.4 11.6-.4 14 3.2L16 6.2l2-3c2.4-3.6 7.6-4.6 11-1.6 4 3.6 3.9 10 .1 14Z"/>
-      </svg>
+    <div class="faixa-marca">
+      <div class="marca" aria-label="Grupo Life Brasil">
+        <svg class="logo-coracao" viewBox="0 0 141.8 136.8" aria-hidden="true" focusable="false"><defs><clipPath id="clipLife"><path d="M38.1,0 L42.6,0.6 L46.7,1.6 L51.2,3.2 L55.1,5.4 L59.5,8.6 L63.1,12.1 L65.5,15.1 L68,19.1 L69.3,21.8 L70.6,25.2 L71.7,29.8 L72.1,32.9 L72.2,64.5 L103.6,64.7 L109.6,64.9 L114.3,65.7 L118,66.8 L121.1,68 L125.3,70.4 L130,74 L133.3,77.4 L136.7,82.1 L139.1,86.8 L140.3,90.1 L141.1,93.1 L141.8,98.1 L141.8,103.4 L141.4,106.8 L140.9,109.2 L139.2,114.5 L137.2,118.6 L134.4,122.8 L130.6,127 L126.7,130.2 L123.2,132.3 L118.4,134.6 L113.7,136 L107.5,136.8 L7.6,136.8 L6,136.5 L4.5,135.8 L3,134.8 L1.9,133.8 L0.6,131.6 L0,128.8 L0,35 L0.6,29.4 L1.3,26.4 L2.2,23.6 L3.1,21.4 L5.2,17.4 L8.7,12.6 L12.6,8.7 L17.1,5.4 L22.2,2.8 L25.5,1.6 L28.1,0.9 L34.1,0Z"/></clipPath></defs><g id="desenhoLife" clip-path="url(#clipLife)"><rect class="base" width="141.8" height="136.8"/><path class="m" fill="#D7523A" stroke="#D7523A" d="M-30.2,50 L-0.5,20.2 L29.4,50 L-0.5,79.8Z"/><path class="s" fill="#C73C39" stroke="#C73C39" d="M-0.5,20.2 L29.4,-9.7 L59.2,20.2 L29.4,50Z"/><path class="s" fill="#C0333E" stroke="#C0333E" d="M29.4,-9.7 L59.2,-39.5 L89,-9.7 L59.2,20.2Z"/><path class="c" fill="#F27434" stroke="#F27434" d="M-30.2,109.6 L-0.5,79.8 L29.4,109.6 L-0.5,139.3Z"/><path class="m" fill="#E55E3A" stroke="#E55E3A" d="M-0.5,79.8 L29.4,50 L59.2,79.8 L29.4,109.6Z"/><path class="m" fill="#D7523A" stroke="#D7523A" d="M29.4,50 L59.2,20.2 L89,50 L59.2,79.8Z"/><path class="s" fill="#C73C39" stroke="#C73C39" d="M59.2,20.2 L89,-9.7 L118.8,20.2 L89,50Z"/><path class="c" fill="#F78F40" stroke="#F78F40" d="M-0.5,139.3 L29.4,109.6 L59.2,139.3 L29.4,169.2Z"/><path class="c" fill="#F27434" stroke="#F27434" d="M29.4,109.6 L59.2,79.8 L89,109.6 L59.2,139.3Z"/><path class="m" fill="#E55E3A" stroke="#E55E3A" d="M59.2,79.8 L89,50 L118.8,79.8 L89,109.6Z"/><path class="m" fill="#D7523A" stroke="#D7523A" d="M89,50 L118.8,20.2 L148.6,50 L118.8,79.8Z"/><path class="c" fill="#F78F40" stroke="#F78F40" d="M59.2,139.3 L89,109.6 L118.8,139.3 L89,169.2Z"/><path class="c" fill="#F27434" stroke="#F27434" d="M89,109.6 L118.8,79.8 L148.6,109.6 L118.8,139.3Z"/><path class="m" fill="#E55E3A" stroke="#E55E3A" d="M118.8,79.8 L148.6,50 L178.4,79.8 L148.6,109.6Z"/></g></svg>
+        <span class="marca-texto"><span class="marca-grupo">Grupo</span><strong class="marca-life">Life</strong><span class="marca-brasil">Brasil</span></span>
+      </div>
+      <button id="btnTema" class="btn-tema" type="button" aria-pressed="false" title="Usar o visual laranja">
+        <span class="bolinha-tema" aria-hidden="true"></span><span id="txtTema">Laranja</span>
+      </button>
     </div>
-    <span class="selo">Discadora LIFE</span>
+    <div class="titulo-app">
+      <h1>Discadora <strong>Life</strong></h1>
+      <p>Central de ligações do Grupo Life Brasil</p>
+    </div>
+    <span class="losangos" aria-hidden="true"><i></i><i></i><i></i></span>
   </header>
 
   <section class="planilha">
@@ -58,6 +59,9 @@
 
   <section class="palco">
     <article class="lead">
+      <div id="tentativas" class="tentativas" hidden>
+        <span id="numTentativas" class="num-tentativas"></span><small>tentativas</small>
+      </div>
       <p id="posicao" class="sobretitulo"></p>
       <h2 id="nome" class="nome">Importe a planilha para começar</h2>
       <p id="frase" class="frase" hidden>Hoje a etapa é <strong id="etapa"></strong></p>
@@ -74,6 +78,14 @@
   </section>
 
   <section class="controles">
+    <div id="caixaAuto" class="caixa-auto" hidden>
+      <label class="chave">
+        <input id="modoAuto" type="checkbox" role="switch">
+        <span class="trilho" aria-hidden="true"></span>
+        <span class="texto-auto"><strong>Modo automático</strong><small id="infoAuto"></small></span>
+      </label>
+    </div>
+
     <div id="caixaProxima" class="caixa-proxima" hidden>
       <label for="proximaData" class="sobretitulo escuro">Próxima ação no Dashy · fica fixada</label>
       <div class="linha-proxima">
@@ -107,8 +119,13 @@
     </div>
 
     <div id="caixaWhatsapp" class="caixa-anotacao" hidden>
-      <p class="titulo-anotacao">Enviar WhatsApp</p>
-      <label class="sobretitulo escuro">Modelo
+      <div class="cabecalho-caixa">
+        <p class="titulo-anotacao">Enviar WhatsApp</p>
+        <button id="btnModelosWpp" class="engrenagem" type="button" title="Criar e editar os modelos de mensagem" aria-label="Criar e editar os modelos de mensagem">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+        </button>
+      </div>
+      <label id="rotuloModeloWpp" class="sobretitulo escuro">Modelo
         <select id="modeloWpp"></select>
       </label>
       <label for="textoWpp" class="sobretitulo escuro">Mensagem (pode editar)</label>
@@ -119,6 +136,37 @@
       </button>
       <button id="btnVoltarWpp" class="btn contorno" type="button">Voltar</button>
       <p id="infoWpp" class="info"></p>
+    </div>
+
+    <div id="caixaModelos" class="caixa-anotacao caixa-modelos" hidden>
+      <div class="cabecalho-caixa">
+        <p class="titulo-anotacao">Modelos de mensagem</p>
+        <button id="btnFecharModelos" class="link fechar" type="button">Fechar</button>
+      </div>
+      <label class="sobretitulo escuro">Seu nome (chave Meu nome)
+        <input id="consultor" type="text" placeholder="ex.: Gabriel" autocomplete="off">
+      </label>
+      <ul id="listaModelos" class="lista-modelos"></ul>
+      <p id="vazioModelos" class="info" hidden>Nenhum modelo ainda. Crie o primeiro.</p>
+      <button id="btnNovoModelo" class="btn contorno" type="button">+ Novo modelo</button>
+      <div id="formModelo" class="form-modelo" hidden>
+        <label class="sobretitulo escuro">Título do modelo
+          <input id="tituloModelo" type="text" maxlength="60" placeholder="ex.: Primeiro contato" autocomplete="off">
+        </label>
+        <span class="sobretitulo escuro">Chaves · toque para pôr na mensagem</span>
+        <div id="chavesModelo" class="chaves"></div>
+        <label for="textoModelo" class="sobretitulo escuro">Mensagem</label>
+        <textarea id="textoModelo" rows="5" placeholder="Ex.: Olá, {primeiro_nome}! Aqui é {meu_nome}, do Grupo Life Brasil."></textarea>
+        <p id="previaModelo" class="previa"></p>
+        <p id="erroModelo" class="erro-anotacao" hidden></p>
+        <div class="duplo">
+          <button id="btnSalvarModelo" class="btn principal" type="button">Salvar modelo</button>
+          <button id="btnCancelarModelo" class="btn contorno" type="button">Cancelar</button>
+        </div>
+      </div>
+      <p id="statusModelos" class="info"></p>
+      <p class="info">No Dashy, cada envio vira a atividade "WhatsApp - título do modelo", com a descrição "Mensagem encaminhada no WhatsApp".</p>
+      <button id="btnRestaurarModelos" class="link link-esquerda" type="button">Voltar aos modelos padrão</button>
     </div>
 
     <div id="caixaAnotacao" class="caixa-anotacao" hidden>
@@ -164,8 +212,12 @@
       <span id="contaLista" class="info"></span>
     </div>
     <input id="buscaLista" type="search" placeholder="Buscar por nome ou telefone" autocomplete="off">
+    <p id="infoNaoLigar" class="info-nao-ligar" hidden>
+      <span id="txtNaoLigar"></span>
+      <button id="btnLimparNaoLigar" class="link" type="button">Limpar marcações</button>
+    </p>
     <ul id="itensLista"></ul>
-    <p class="info">Toque no telefone para ligar para o lead. Se não escolher ninguém, a Discadora segue a fila normal.</p>
+    <p class="info">Toque no telefone para ligar para o lead. Toque na bandeira para não ligar para ele: o lead sai da fila (no modo automático e no manual) e a marcação continua ao ler a base de novo. Se não escolher ninguém, a Discadora segue a fila normal.</p>
   </section>
 
   <section id="configuracoes" class="configuracoes">
@@ -218,15 +270,11 @@
       </fieldset>
 
       <fieldset class="cfg-dashy">
-        <legend>WhatsApp</legend>
-        <label>Seu nome (entra no lugar de {consultor} nas mensagens)
-          <input id="consultor" type="text" placeholder="ex.: Gabriel">
+        <legend>Ligações</legend>
+        <label>Contar as tentativas de contato a partir de
+          <input id="contagemDesde" type="date" value="2026-09-01">
         </label>
-        <details class="login">
-          <summary>Modelos de mensagem</summary>
-          <p class="info">Use {primeiro_nome}, {nome}, {consultor}, {etapa} e {campanha}: a Discadora troca pelos dados do lead.</p>
-          <div id="camposModelos"></div>
-        </details>
+        <p class="info">A bolinha no cartão do lead mostra quantas ligações o número recebeu desde esta data (pela lista de chamadas da Api4Com).</p>
       </fieldset>
 
       <div class="duplo">
@@ -256,7 +304,10 @@
     </div>
   </section>
 
-  <p id="versao" class="versao"></p>
+  <footer class="rodape">
+    <svg class="coracao-rodape" viewBox="0 0 141.8 136.8" aria-hidden="true" focusable="false"><defs><clipPath id="clipLifeRodape"><path d="M38.1,0 L42.6,0.6 L46.7,1.6 L51.2,3.2 L55.1,5.4 L59.5,8.6 L63.1,12.1 L65.5,15.1 L68,19.1 L69.3,21.8 L70.6,25.2 L71.7,29.8 L72.1,32.9 L72.2,64.5 L103.6,64.7 L109.6,64.9 L114.3,65.7 L118,66.8 L121.1,68 L125.3,70.4 L130,74 L133.3,77.4 L136.7,82.1 L139.1,86.8 L140.3,90.1 L141.1,93.1 L141.8,98.1 L141.8,103.4 L141.4,106.8 L140.9,109.2 L139.2,114.5 L137.2,118.6 L134.4,122.8 L130.6,127 L126.7,130.2 L123.2,132.3 L118.4,134.6 L113.7,136 L107.5,136.8 L7.6,136.8 L6,136.5 L4.5,135.8 L3,134.8 L1.9,133.8 L0.6,131.6 L0,128.8 L0,35 L0.6,29.4 L1.3,26.4 L2.2,23.6 L3.1,21.4 L5.2,17.4 L8.7,12.6 L12.6,8.7 L17.1,5.4 L22.2,2.8 L25.5,1.6 L28.1,0.9 L34.1,0Z"/></clipPath></defs><g id="desenhoLifeRodape" clip-path="url(#clipLifeRodape)"><rect class="base" width="141.8" height="136.8"/><path class="m" fill="#D7523A" stroke="#D7523A" d="M-30.2,50 L-0.5,20.2 L29.4,50 L-0.5,79.8Z"/><path class="s" fill="#C73C39" stroke="#C73C39" d="M-0.5,20.2 L29.4,-9.7 L59.2,20.2 L29.4,50Z"/><path class="s" fill="#C0333E" stroke="#C0333E" d="M29.4,-9.7 L59.2,-39.5 L89,-9.7 L59.2,20.2Z"/><path class="c" fill="#F27434" stroke="#F27434" d="M-30.2,109.6 L-0.5,79.8 L29.4,109.6 L-0.5,139.3Z"/><path class="m" fill="#E55E3A" stroke="#E55E3A" d="M-0.5,79.8 L29.4,50 L59.2,79.8 L29.4,109.6Z"/><path class="m" fill="#D7523A" stroke="#D7523A" d="M29.4,50 L59.2,20.2 L89,50 L59.2,79.8Z"/><path class="s" fill="#C73C39" stroke="#C73C39" d="M59.2,20.2 L89,-9.7 L118.8,20.2 L89,50Z"/><path class="c" fill="#F78F40" stroke="#F78F40" d="M-0.5,139.3 L29.4,109.6 L59.2,139.3 L29.4,169.2Z"/><path class="c" fill="#F27434" stroke="#F27434" d="M29.4,109.6 L59.2,79.8 L89,109.6 L59.2,139.3Z"/><path class="m" fill="#E55E3A" stroke="#E55E3A" d="M59.2,79.8 L89,50 L118.8,79.8 L89,109.6Z"/><path class="m" fill="#D7523A" stroke="#D7523A" d="M89,50 L118.8,20.2 L148.6,50 L118.8,79.8Z"/><path class="c" fill="#F78F40" stroke="#F78F40" d="M59.2,139.3 L89,109.6 L118.8,139.3 L89,169.2Z"/><path class="c" fill="#F27434" stroke="#F27434" d="M89,109.6 L118.8,79.8 L148.6,109.6 L118.8,139.3Z"/><path class="m" fill="#E55E3A" stroke="#E55E3A" d="M118.8,79.8 L148.6,50 L178.4,79.8 L148.6,109.6Z"/></g></svg>
+    <span><strong>Grupo Life Brasil</strong><span id="versao" class="versao"></span></span>
+  </footer>
 
   <script src="planilha.js"></script>
   <script src="dashy-conexao.js"></script>

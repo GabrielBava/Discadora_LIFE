@@ -1,14 +1,20 @@
 {
   "manifest_version": 3,
-  "name": "Discadora LIFE",
-  "version": "1.8.0",
-  "description": "Percorre os leads (planilha ou pipeline do Dashy) e liga pela Api4Com; quando não atende, agenda a nova tentativa no Dashy.",
+  "name": "Discadora Life · Grupo Life Brasil",
+  "version": "1.9.0",
+  "description": "Discadora do Grupo Life Brasil: liga pela Api4Com (manual ou automático), registra o resultado e as atividades no Dashy.",
   "minimum_chrome_version": "116",
   "action": {
-    "default_title": "Abrir a Discadora LIFE"
+    "default_title": "Abrir a Discadora Life",
+    "default_icon": {
+      "16": "icones/16.png",
+      "32": "icones/32.png",
+      "48": "icones/48.png"
+    }
   },
   "icons": {
     "16": "icones/16.png",
+    "32": "icones/32.png",
     "48": "icones/48.png",
     "128": "icones/128.png"
   },

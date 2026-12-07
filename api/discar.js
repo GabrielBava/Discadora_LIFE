@@ -10,7 +10,9 @@ module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ erro: 'Use POST.' });
   const token = req.headers.authorization || process.env.API4COM_TOKEN || '';
   if (!token) return res.status(401).json({ erro: 'Token da Api4Com não configurado.' });
-  const { extension, called, encerrar } = req.body || {};
+  const { extension, called, encerrar, callRef } = req.body || {};
+  // callRef: referência da Discadora nos metadados (ajuda a achar a ligação na lista de chamadas)
+  const ref = /^[\w-]{1,60}$/.test(String(callRef || '')) ? String(callRef) : `dl-${Date.now()}`;
   const cabecalhos = { 'Content-Type': 'application/json', Authorization: token };
   try {
     if (encerrar) {
@@ -24,7 +26,7 @@ module.exports = async (req, res) => {
         extension,
         caller: extension,
         called,
-        metadata: { gateway: 'discadora-life', callRef: `dl-${Date.now()}` },
+        metadata: { gateway: 'discadora-life', callRef: ref },
       }),
     });
     res.status(resposta.status);

@@ -8,10 +8,10 @@ const path = require('path');
 const raiz = path.join(__dirname, '..');
 const ler = (f) => fs.readFileSync(path.join(raiz, 'extensao', f), 'utf8');
 
-// Fonte: no Apps Script não dá para servir os .woff2; usa a mesma Montserrat do Google Fonts
+// Fontes: no Apps Script não dá para servir os .woff2; usa as mesmas do Google Fonts (Montserrat e Titillium Web)
 const css = ler('painel.css').replace(
   /(@font-face \{[^}]*\}\s*)+/,
-  '@import url("https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap");\n\n'
+  '@import url("https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&family=Titillium+Web:wght@300;400;700;900&display=swap");\n\n'
 );
 if (css.includes('@font-face')) throw new Error('Não consegui trocar as fontes do CSS.');
 

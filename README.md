@@ -1,4 +1,4 @@
-# Discadora LIFE
+# Discadora Life · Grupo Life Brasil
 
 Painel que percorre a sua planilha de leads, um contato por vez, ligando pela **Api4Com**. Funciona de três jeitos, com as mesmas telas:
 
@@ -19,12 +19,67 @@ Painel que percorre a sua planilha de leads, um contato por vez, ligando pela **
    - **Descartar**: registra o lead como descartado e abre um campo para escrever o motivo.
 
    Em Atendeu, Agendou e Descartar, você escolhe **Salvar e ligar para o próximo** ou **Só salvar** (para pausar). Enquanto um resultado está sendo gravado, os botões ficam travados: um clique duplo não registra duas vezes nem pula um lead.
-6. Nada é discado sem o seu clique. Os registros vão para as colunas **Data/hora da ligação, Resultado, Anotação e Reunião agendada** (na Planilha Google, direto na planilha; no site e na extensão, pelo botão **Exportar planilha**).
+6. Fora do **modo automático**, nada é discado sem o seu clique (no automático, ela só liga para o próximo depois que a ligação anterior terminou). Os registros vão para as colunas **Data/hora da ligação, Resultado, Anotação e Reunião agendada** (na Planilha Google, direto na planilha; no site e na extensão, pelo botão **Exportar planilha**).
 7. **Escolher o lead:** abaixo dos botões fica a lista **"Escolher lead para ligar"**, com todos os leads da etapa, uma busca por nome ou telefone e um **ícone de telefone** ao lado de cada nome. Tocar no telefone carrega o lead no cartão e liga. Depois, a Discadora volta a seguir a fila normal.
-8. **WhatsApp:** o ícone verde ao lado do Descartar abre a mensagem pronta. O modelo é sugerido pela etapa: Salvar contato, Primeiro contato, Reativação, V1 ou Cadência. Você pode editar o texto. **Abrir WhatsApp e registrar** abre o **WhatsApp Web** com a mensagem (na extensão, reaproveita a aba do WhatsApp Web que já estiver aberta; no celular, abre o aplicativo). Com o Dashy ligado, registra a atividade **"WhatsApp - (modelo)"** com a mensagem nos detalhes e a próxima ação **"Nova mensagem encaminhada"**. Os modelos e o seu nome ficam em Configurações → WhatsApp.
+8. **WhatsApp:** o ícone verde ao lado do Descartar abre a mensagem pronta. O modelo é sugerido pela etapa (Salvar contato, Primeiro contato, Reativação, V1 ou Cadência) e você pode editar o texto. **Abrir WhatsApp e registrar** abre o **WhatsApp Web** com a mensagem (na extensão, reaproveita a aba do WhatsApp Web que já estiver aberta; no celular, abre o aplicativo). Com o Dashy ligado, registra a atividade **"WhatsApp - (título do modelo)"** com a descrição **"Mensagem encaminhada no WhatsApp"** e a próxima ação **"Nova mensagem encaminhada"**. Os modelos são criados e editados na **engrenagem** da caixa do WhatsApp (veja [Modelos de WhatsApp](#modelos-de-whatsapp-engrenagem)).
 9. Abaixo das Configurações ficam duas tabelas simples: os **10 últimos registros** (nome, etapa, telefone e status colorido: Atendeu verde, Não atendeu vermelho, Agendou laranja, Descartado cinza) e os **10 próximos** da fila da etapa escolhida. Em tela larga elas ficam lado a lado; no celular, uma embaixo da outra.
 
 > **Por que pela API e não colando o número na tela do Webphone?** O Webphone da Api4Com é uma extensão do Chrome, e o Chrome não permite que uma extensão mexa na tela de outra. A API da Api4Com faz o mesmo papel: a chamada sai do seu ramal e aparece no seu Webphone.
+
+## Novidades da v1.9
+
+### Modo automático
+
+Acima dos botões de resultado fica a chave **Modo automático** (liga e desliga a qualquer momento; a escolha fica salva).
+
+- **Ligado:** você clica uma vez em **Começar no modo automático**. A Discadora liga para o lead, acompanha a ligação pela **lista de chamadas da Api4Com** e, **quando a ligação termina**, registra sozinha o resultado e liga para o próximo da fila:
+  - status **Atendida** (`NORMAL_CLEARING`) → **Atendeu**;
+  - **caixa postal**, **cancelada**, ocupado, sem resposta, número inexistente ou qualquer outro motivo → **Não atendeu**.
+- Ela **nunca desliga** a ligação para seguir: espera a ligação acabar. Se você abrir a anotação (Atendeu, Agendou, Descartar) ou o WhatsApp durante a ligação, o automático espera você salvar.
+- Para pausar, desligue a chave. A fila para sozinha no fim da etapa.
+- Precisa do token da Api4Com (é com ele que a Discadora consulta a lista de chamadas). Sem token, a chave avisa.
+
+### Dados da ligação (ID, duração, motivo)
+
+Quando a ligação termina, a Discadora busca na Api4Com os dados dela e grava:
+
+- **Na Anotação (observação)**, embaixo do que você escreveu:
+  - não atendeu: `Motivo do desligamento: Caixa postal · ID da ligação: …` (ou Cancelada, Ocupado…);
+  - atendeu: `Ligação atendida · Duração: 02:05 · ID da ligação: …`;
+  - agendou: a linha da ligação atendida e, embaixo, `Agendado para 10/12/2026 às 14:30`.
+- **Em colunas próprias**, criadas ao lado dos registros: **ID da ligação, Ramal, Início da ligação, Fim da ligação, Duração, Motivo do desligamento e Gravação** (todas as informações que a Api4Com devolve sobre a ligação).
+
+Também no modo manual: se você registrar o resultado antes de a ligação acabar, os dados entram na planilha assim que ela terminar. A atividade do Dashy espera até 45 s pelo fim da ligação para levar o motivo e a duração nos detalhes.
+
+### Não ligar (bandeira na lista)
+
+Na lista **"Escolher lead para ligar"** (por etapa ou com "Todas as etapas"), cada lead tem uma **bandeira**. Marcada, o lead **sai da fila**: não é chamado no modo automático nem no manual, aparece riscado e com a pílula **"Não ligar"**, e não conta em "Faltam ligar". Exemplo: você atendeu o cliente A, passou ele de etapa no Dashy e quer ler a base de novo sem ligar para ele.
+
+- A marcação é **pelo telefone**, então continua valendo quando você lê o pipeline do Dashy ou importa a base de novo.
+- Tocar de novo na bandeira devolve o lead à fila. **Limpar marcações** tira todas.
+- Se você tocar no telefone de um lead marcado, a Discadora pergunta antes de ligar.
+- Na Planilha Google, as marcações ficam na aba **"Não ligar"** (no fim da planilha); na extensão e no site, no navegador.
+
+### Tentativas de contato (bolinha no cartão)
+
+No canto do cartão do lead, uma **bolinha com um número** mostra quantas ligações o telefone dele recebeu **desde 01/09/2026** até agora, contando a atual (a data inicial pode ser mudada em **Configurações → Ligações**). A conta vem da lista de chamadas da Api4Com, então inclui ligações feitas fora da Discadora (pelo Webphone, por exemplo) pelo mesmo usuário. Passe o mouse na bolinha para ver a explicação.
+
+### Modelos de WhatsApp (engrenagem)
+
+Na caixa do WhatsApp, a **engrenagem** no canto abre os modelos, sem atrapalhar a mensagem:
+
+- **Novo modelo:** título + mensagem. As **chaves** (como no WA Web Plus) entram com um toque e são trocadas pelos dados do lead: **Primeiro nome, Nome completo, Telefone, Etapa, Campanha, Meu nome e Saudação** (Bom dia/Boa tarde/Boa noite). A **prévia** mostra a mensagem com os dados do lead atual.
+- **Editar**, **Excluir** e **Voltar aos modelos padrão**. O **Seu nome** (chave Meu nome) também fica aqui.
+- No Dashy, o envio vira a atividade **"WhatsApp - (título do modelo)"** com a descrição **"Mensagem encaminhada no WhatsApp"**.
+- Na Planilha Google, os modelos ficam na sua conta Google (valem no celular e no PC); na extensão e no site, no navegador.
+
+### Visual Life
+
+Logo do **Grupo Life Brasil** (o coração) no topo, no ícone da extensão e no rodapé, com as fontes **Titillium Web** (títulos) e Montserrat. O botão no canto do topo troca entre o visual **claro** e o **laranja**; a escolha fica salva.
+
+### Ainda não testado na Api4Com real
+
+A lista de chamadas (`GET /calls`) foi seguida pela documentação oficial e testada com uma Api4Com simulada. Na primeira vez, confira no modo manual: ligue para um número seu, deixe cair na caixa postal e veja se a Anotação recebe "Motivo do desligamento: Caixa postal · ID da ligação: …" e se a bolinha de tentativas aparece. Se a bolinha não aparecer, a Api4Com não aceitou o filtro pelo número (a Discadora não mostra um número errado).
 
 ---
 
@@ -35,7 +90,7 @@ Painel que percorre a sua planilha de leads, um contato por vez, ligando pela **
 3. **Ponte:** na Discadora do Google, Configurações → marque "Registrar no Dashy a atividade de cada resultado…". Detalhes em [Ponte: Planilha Google + Dashy](#ponte-planilha-google--dashy).
 4. **Teste:** Configurações → Modo teste → "Ligar" → "Não atendeu" → a atividade aparece no Dashy em até 30 s e a aba "Fila Dashy" mostra "feita".
 
-O rodapé da Discadora mostra a versão (ex.: `v1.8.0 · Planilha Google`). Se os dois arquivos do Apps Script estiverem em versões diferentes, a Discadora avisa.
+O rodapé da Discadora mostra a versão (ex.: `v1.9.0 · Planilha Google`). Se os dois arquivos do Apps Script estiverem em versões diferentes, a Discadora avisa.
 
 ## Planilha Google (recomendado)
 
@@ -59,6 +114,8 @@ Configuração única, uns 5 minutos:
 - Deixe o **Webphone da Api4Com aberto e Online no PC**, em **um navegador só**. A Api4Com liga primeiro para o seu ramal (o Webphone atende sozinho) e depois para o lead. Você pode disparar as ligações pelo celular. Com o Webphone fechado ou offline, a Discadora avisa: "O Webphone não atendeu".
 - Lead novo: cole na planilha e clique em **Atualizar planilha** na Discadora.
 - Na primeira ligação, a Discadora cria logo depois da última coluna: **Data/hora da ligação**, **Resultado**, **Anotação** e **Reunião agendada**. Se essas colunas já existirem, ela usa as que existem (numa planilha que já tinha as três primeiras, a "Reunião agendada" é criada ao lado).
+- Quando a ligação termina, ela cria (uma vez) as colunas **ID da ligação, Ramal, Início da ligação, Fim da ligação, Duração, Motivo do desligamento e Gravação** e grava os dados de cada ligação.
+- Os leads marcados para não ligar ficam na aba **"Não ligar"**, no fim da planilha (telefone, nome e data da marcação). Dá para apagar linhas dela à mão.
 - Se a planilha mudar de ordem enquanto você liga, a Discadora encontra o lead pelo telefone antes de gravar.
 - Fechou e abriu de novo (até em outro aparelho)? Ela continua no lead que estava em ligação, porque o andamento está na própria planilha.
 
@@ -70,7 +127,7 @@ A Api4Com exige que **cada pessoa ligue com o próprio token**, e o token define
 
 **Uma vez (quem já usa a Discadora):**
 
-1. Na sua planilha da Discadora: **Arquivo → Fazer uma cópia**, com o nome "Discadora LIFE – Modelo". A cópia leva o código junto. Seu token **não** vai junto, porque ele fica na sua conta Google, não na planilha.
+1. Na sua planilha da Discadora: **Arquivo → Fazer uma cópia**, com o nome "Discadora Life – Modelo". A cópia leva o código junto. Seu token **não** vai junto, porque ele fica na sua conta Google, não na planilha.
 2. No modelo, apague os leads (deixe só a linha 1 com os títulos) e as colunas de registro (Data/hora da ligação, Resultado, Anotação, Reunião agendada).
 3. **Compartilhar** o modelo com os colaboradores como **Leitor**.
 
@@ -111,7 +168,7 @@ Depois é só usar a Discadora normalmente: filtro por etapa, contagens, botões
 | Descartar | Ligação - Atendeu - Descartado | Preenchimento NQ |
 | WhatsApp | WhatsApp - (modelo usado) | Nova mensagem encaminhada |
 
-Os **detalhes** levam o que você escreveu: no Não atendeu, o telefone e a hora da ligação; no Atendeu e no Descartar, a anotação ou o motivo; no Agendou, a data e a hora da reunião e a observação; no WhatsApp, a mensagem enviada.
+Os **detalhes** levam o que você escreveu: no Não atendeu, o telefone e a hora da ligação; no Atendeu e no Descartar, a anotação ou o motivo; no Agendou, a data e a hora da reunião e a observação; no WhatsApp, "Mensagem encaminhada no WhatsApp". Nas ligações, vai junto a linha com os dados da ligação (motivo do desligamento ou duração, e o ID). Para isso, a atividade espera até 45 s pelo fim da ligação.
 
 **Data e hora da próxima ação.** Acima do botão de ligar fica o campo **"Próxima ação no Dashy · fica fixada"**, com data e horário:
 
@@ -132,7 +189,7 @@ Um aviso verde abaixo dos botões confirma a atividade registrada (título, lead
 
 Os caminhos usados (XPath) vieram das telas do Dashy. Se o Dashy mudar a tela, o aviso mostra qual passo não foi encontrado.
 
-**Instalar ou atualizar a extensão:** baixe o repositório (Code → Download ZIP), extraia, e em `chrome://extensions` clique em **Recarregar** na Discadora LIFE (ou **Carregar sem compactação** → pasta `extensao`, na primeira vez). Recarregue também a aba do Dashy (F5). Em **Configurações**, cole o seu token da Api4Com: o ramal é descoberto sozinho.
+**Instalar ou atualizar a extensão:** baixe o repositório (Code → Download ZIP), extraia, e em `chrome://extensions` clique em **Recarregar** na Discadora Life (ou **Carregar sem compactação** → pasta `extensao`, na primeira vez). Recarregue também a aba do Dashy (F5). Em **Configurações**, cole o seu token da Api4Com: o ramal é descoberto sozinho.
 
 ## Ponte: Planilha Google + Dashy
 
@@ -140,7 +197,7 @@ Com a ponte, você usa a **Discadora do Google** (no PC ou no celular) e as ativ
 
 Como funciona:
 
-1. Ao clicar em **Não atendeu**, **Atendeu**, **Agendou**, **Descartar** ou ao enviar um **WhatsApp** na Discadora do Google, o pedido de atividade vai para uma aba da planilha, **"Fila Dashy"**, com nome, telefone, dia e horário da próxima ação, situação, tipo, título, detalhes, título da próxima ação e canal.
+1. Ao clicar em **Não atendeu**, **Atendeu**, **Agendou**, **Descartar** ou ao enviar um **WhatsApp** na Discadora do Google (nas ligações, assim que a ligação termina, em até 45 s), o pedido de atividade vai para uma aba da planilha, **"Fila Dashy"**, com nome, telefone, dia e horário da próxima ação, situação, tipo, título, detalhes, título da próxima ação e canal.
 2. A cada **30 segundos**, a extensão do PC busca os pedidos pelo link `/exec` da sua Discadora. Esse link só responde para a sua conta Google.
 3. Para cada pedido, ela traz a aba do Dashy para a frente por alguns segundos, registra a atividade (mesmo passo a passo da extensão) e volta para a aba onde você estava. O Chrome "congela" abas em segundo plano, por isso a aba precisa vir para a frente.
 4. A situação na "Fila Dashy" muda para **feita** ou **erro** (com o motivo). Se o Dashy não estiver aberto no PC, o pedido continua **pendente** até ele ser aberto.
@@ -176,7 +233,7 @@ No site, a planilha e os registros ficam salvos no navegador de cada pessoa (nã
 2. No Chrome, abra `chrome://extensions` (no Edge: `edge://extensions`).
 3. Ligue o **Modo do desenvolvedor** (canto superior direito).
 4. Clique em **Carregar sem compactação** e selecione a pasta **`extensao`**.
-5. Clique no ícone de quebra-cabeça da barra do Chrome e **fixe** a "Discadora LIFE".
+5. Clique no ícone de quebra-cabeça da barra do Chrome e **fixe** a "Discadora Life".
 
 ## Configuração (uma vez por pessoa)
 
@@ -186,6 +243,7 @@ As **Configurações** ficam no fim do painel e são **protegidas por senha** (p
 - **Token da API:** de preferência um token que **nunca expira**. No Portal da Api4Com, ele fica em **Tokens de acesso → Novo Token de Acesso → validade "Nunca expira"**. O botão **Gerar o token com o e-mail e a senha** também já cria um token sem validade.
   - **No site**, se o `API4COM_TOKEN` estiver configurado na Vercel, não precisa preencher (o painel avisa).
   - **Na extensão**, ou para usar um token próprio no site, cole o token ou clique em **Gerar o token com o e-mail e a senha da Api4Com**. A senha vai só para a Api4Com e não fica salva.
+- **Ligações → Contar as tentativas de contato a partir de:** data inicial da bolinha de tentativas (padrão 01/09/2026).
 
 Se o token vencer, a Discadora avisa: atualize o `API4COM_TOKEN` na Vercel (e faça um Redeploy) ou gere um novo em Configurações.
 
@@ -232,32 +290,36 @@ Se der erro ao ligar, aparecem **Discar de novo** e **Pular lead**. Para ligar d
 
 O resultado pode ser `Atendeu`, `Não atendeu`, `Agendou`, `Descartado` ou `Pulado`. As datas são datas de verdade no Excel/Planilhas (dá para filtrar e ordenar).
 
+Quando há dados de ligação (v1.9), a exportação também traz **ID da ligação, Ramal, Início da ligação, Fim da ligação, Duração, Motivo do desligamento e Gravação**, e a Anotação leva a linha da ligação embaixo do texto (por exemplo, `Motivo do desligamento: Caixa postal · ID da ligação: …`).
+
 ## Como a Discadora fala com a Api4Com
 
 Segue a documentação oficial ("Integração utilizando Webphone API4COM", em developers.api4com.com):
 
 - **Ligar:** `POST /calls` com `extension` e `caller` (o ramal) e `called` (o número em `+55DDDNÚMERO`). A rota antiga `/dialer` foi descontinuada pela Api4Com e não é mais usada.
 - **Encerrar a anterior:** `POST /calls/{id}/hangup`, só quando você pede a próxima ligação e a anterior ainda está ativa.
-- **Dados enviados:** no `metadata` da ligação vão só um identificador da Discadora e um código da tentativa. A Api4Com orienta não mandar dados pessoais ali (nome, telefone).
+- **Dados enviados:** no `metadata` da ligação vão só um identificador da Discadora e um código da tentativa (`callRef`). A Api4Com orienta não mandar dados pessoais ali (nome, telefone).
+- **Lista de chamadas:** `GET /calls?filter=…` para saber quando e como cada ligação terminou (pelo `id` devolvido no `POST /calls`, com o `callRef` e a hora como reserva) e para contar as tentativas de cada número. A Discadora consulta a cada 6 s enquanto há ligação em andamento e usa no máximo **12 consultas por minuto** (o limite da Api4Com é 15); se a Api4Com pedir para esperar (HTTP 429), ela espera. Motivos (`hangup_cause`), conforme a documentação: `NORMAL_CLEARING` = Atendida, `USER_BUSY` = Ocupado, `UNALLOCATED_NUMBER` = Número não encontrado, `NUMBER_CHANGED` = Caixa postal, `ORIGINATOR_CANCEL` = Cancelada, `ALLOTTED_TIMEOUT` = Tempo expirado.
 - **Limite da Api4Com:** 15 ligações por minuto por ramal.
 
 ## Privacidade
 
-A planilha, os registros das ligações, o ramal e o token ficam salvos **só neste navegador**. Para ligar, a Discadora só se comunica com a Api4Com (`api.api4com.com`; no site, passando pelas funções `api/` da Vercel), e só em dois momentos: ao gerar o token e ao pedir cada ligação. Junto com o pedido de ligação vão só o ramal e o número do lead (sem nome, etapa ou campanha). Com o Dashy ligado, a extensão preenche as atividades na aba do Dashy em que você já está logado, e o WhatsApp abre com o número e a mensagem no WhatsApp Web (ou no aplicativo, no celular).
+A planilha, os registros das ligações, o ramal e o token ficam salvos **só neste navegador**. Para ligar, a Discadora só se comunica com a Api4Com (`api.api4com.com`; no site, passando pelas funções `api/` da Vercel): ao gerar o token, ao pedir cada ligação e ao consultar a lista de chamadas (fim da ligação e contagem de tentativas). Junto com o pedido de ligação vão só o ramal e o número do lead (sem nome, etapa ou campanha); na consulta da lista, só o período e o final do telefone. Com o Dashy ligado, a extensão preenche as atividades na aba do Dashy em que você já está logado, e o WhatsApp abre com o número e a mensagem no WhatsApp Web (ou no aplicativo, no celular).
 
 ## Arquivos
 
 ```
 apps-script/
-  Codigo.gs            versão Planilha Google: lê/grava a planilha e liga pela Api4Com
+  Codigo.gs            versão Planilha Google: lê/grava a planilha, liga pela Api4Com, consulta a lista de chamadas e guarda a aba "Não ligar"
   Discadora.html       a tela para o Apps Script (GERADO: node ferramentas/gerar-apps-script.js)
 ferramentas/           gerador do Discadora.html a partir de extensao/
 vercel.json            configuração do site na Vercel (sem build)
-api/                   funções da Vercel: repassam login e ligação para a Api4Com e informam se há token no servidor
+api/                   funções da Vercel: repassam login, ligação e lista de chamadas (chamadas.js) para a Api4Com e informam se há token no servidor
 extensao/
   painel.html/css/js   a tela (planilha, filtro, contagens, ligação pela API, registros)
   planilha.js          leitura de .xlsx/.csv e geração do .xlsx exportado (sem bibliotecas externas)
-  fontes/              fonte Montserrat (licença OFL)
+  fontes/              fontes Montserrat e Titillium Web (licença OFL)
+  icones/              ícone da extensão (coração da Life)
   modelo/              modelo da planilha (.xlsx)
   manifest.json        configuração da extensão do Chrome
   background.js        abre o painel ao clicar no ícone e faz a ponte com a Planilha Google (a cada 30 s)

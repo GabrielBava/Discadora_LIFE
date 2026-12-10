@@ -1,0 +1,127 @@
+// Verificação do posto (health check): no login ("Ficar online") e a cada Play.
+// No login o botão "Ficar online" é o gesto do usuário que o navegador exige
+// para liberar o microfone (e, no Marco 3, o áudio do webphone).
+
+import { html, montar } from '../util.js';
+import { ITENS_SAUDE, verificarPosto } from '../sessao/saude.js';
+import { icone } from './icones.js';
+import { abrirModal, toast } from './componentes.js';
+import { configSim, salvarConfigSim } from './simulacao.js';
+
+function itemHtml(def, r) {
+  const estado = r?.estado || 'pendente';
+  const ico = { ok: 'ok', falha: 'x', verificando: 'atualizar', pendente: { token: 'cadeado', webphone: 'headset', audio: 'microfone' }[def.codigo] }[estado];
+  return html`<div class="item-check ${estado}" data-item="${def.codigo}">
+    <span class="icone-estado">${icone(ico)}</span>
+    <span><strong>${def.rotulo}</strong><small>${r?.detalhe || 'Aguardando'}</small></span>
+    <span class="pilula ${estado === 'ok' ? 'bom' : estado === 'falha' ? 'critico' : ''}">${{ ok: 'OK', falha: 'Falhou', verificando: 'Verificando', pendente: '—' }[estado]}</span>
+  </div>`;
+}
+
+// Roda a verificação sem modal (Play). Guarda o resultado em ctx.posto.
+export async function verificarSilencioso(ctx) {
+  const r = await verificarPosto({ usuario: ctx.usuario, telefonia: ctx.simulador, modoAudio: configSim().audio });
+  ctx.posto = { verificado: true, ok: r.ok, itens: r.itens, em: Date.now() };
+  document.dispatchEvent(new CustomEvent('dpl:posto'));
+  return r;
+}
+
+// motivo: 'login' | 'play' | 'manual'. Resolve true se o posto ficou OK.
+export function abrirSaude(ctx, { motivo = 'login', resultado = null } = {}) {
+  return new Promise((resolver) => {
+    let itens = resultado?.itens || {};
+    let rodando = false;
+    let ok = Boolean(resultado?.ok);
+    let concluido = Boolean(resultado);
+
+    const intro = {
+      login: 'Antes de ficar online, conferimos o seu token da Api4Com (no servidor), o ramal no webphone e o seu áudio.',
+      play: 'O posto precisa estar OK para discar. Veja o que falhou:',
+      manual: 'Conferindo token, webphone e áudio.',
+    }[motivo];
+
+    const m = abrirModal({
+      titulo: 'Verificação do posto',
+      tamanho: 'medio',
+      fechavel: true,
+      corpo: html``,
+      rodape: html``,
+      aoFechar: () => resolver(ok),
+    });
+
+    function render() {
+      const falhaWebphone = itens.webphone?.estado === 'falha' && itens.webphone.podeUsarExtensao;
+      const falhaAudio = itens.audio?.estado === 'falha';
+      m.atualizarCorpo(html`
+        <p class="mudo">${intro}</p>
+        <div class="checklist">${ITENS_SAUDE.map((d) => itemHtml(d, itens[d.codigo]))}</div>
+        ${concluido && ok ? html`<div class="aviso bom">${icone('ok')}<div><strong>Posto pronto.</strong> ${motivo === 'login' ? 'Você entra em pausa (“Aguardando Play”). Dê Play na tela de Operação para começar.' : 'Tudo certo.'}</div></div>` : ''}
+        ${concluido && !ok ? html`<div class="aviso critico">${icone('critico')}<div><strong>O posto não está pronto para discar.</strong> Corrija o item que falhou e tente de novo.${falhaWebphone ? ' Se o webphone embutido não registrar, use a extensão Webphone Api4Com.' : ''}</div></div>` : ''}
+        <p class="fraco pequeno">${icone('escudo', 'p')} O token da Api4Com nunca chega ao navegador: no Marco 3 a conferência é feita por GET /api/saude, no servidor.</p>`);
+      m.atualizarRodape(html`
+        ${concluido && !ok && falhaAudio ? html`<button type="button" class="btn" data-acao="simular-audio">${icone('laboratorio', 'p')} Simular áudio OK</button>` : ''}
+        ${concluido && !ok && falhaWebphone ? html`<button type="button" class="btn" data-acao="usar-extensao">${icone('headset', 'p')} Usar a extensão Api4Com</button>` : ''}
+        ${!concluido && motivo === 'login' && !rodando ? html`<button type="button" class="btn" data-acao="fechar-modal">Agora não</button>` : ''}
+        ${concluido && ok
+          ? html`<button type="button" class="btn primario" data-acao="fechar-modal">${icone('ok', 'p')} Continuar</button>`
+          : concluido
+            ? html`<button type="button" class="btn" data-acao="fechar-modal">Fechar</button><button type="button" class="btn primario" data-acao="verificar">${icone('atualizar', 'p')} Tentar de novo</button>`
+            : html`<button type="button" class="btn primario g" data-acao="verificar" ${rodando ? 'disabled' : ''}>${icone('headset')} ${rodando ? 'Verificando…' : 'Ficar online'}</button>`}`);
+    }
+
+    async function verificar() {
+      if (rodando) return;
+      rodando = true;
+      concluido = false;
+      itens = {};
+      render();
+      const r = await verificarPosto({
+        usuario: ctx.usuario,
+        telefonia: ctx.simulador,
+        modoAudio: configSim().audio,
+        aoItem: (codigo, valor) => {
+          itens = { ...itens, [codigo]: valor };
+          const el = m.el.querySelector(`[data-item="${codigo}"]`);
+          if (el) el.outerHTML = String(itemHtml(ITENS_SAUDE.find((d) => d.codigo === codigo), valor));
+        },
+      });
+      ctx.posto = { verificado: true, ok: r.ok, itens: r.itens, em: Date.now() };
+      document.dispatchEvent(new CustomEvent('dpl:posto'));
+      itens = r.itens;
+      ok = r.ok;
+      rodando = false;
+      concluido = true;
+      render();
+      if (ok && motivo === 'play') setTimeout(() => m.fechar(), 700);
+    }
+
+    m.el.addEventListener('click', async (e) => {
+      const acao = e.target.closest('[data-acao]')?.dataset.acao;
+      if (acao === 'verificar') verificar();
+      if (acao === 'simular-audio') {
+        salvarConfigSim({ audio: 'ok' });
+        toast('Simulação: áudio do health check marcado como OK.', 'info');
+        verificar();
+      }
+      if (acao === 'usar-extensao') {
+        await ctx.repo.usuarios.definirModoWebphone('extensao');
+        toast('Modo do webphone: extensão Api4Com.', 'info');
+        verificar();
+      }
+    });
+
+    render();
+    if (motivo !== 'login' && !resultado) verificar();
+  });
+}
+
+// Pequeno resumo do posto para o cartão do webphone.
+export function resumoPosto(ctx) {
+  if (!ctx.posto?.verificado) return { classe: '', texto: 'Não verificado' };
+  return ctx.posto.ok ? { classe: 'bom', texto: 'Online' } : { classe: 'critico', texto: 'Com problema' };
+}
+
+export function montarResumo(el, ctx) {
+  const r = resumoPosto(ctx);
+  montar(el, html`<span class="pilula ${r.classe}"><span class="ponto"></span>${r.texto}</span>`);
+}

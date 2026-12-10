@@ -326,4 +326,5 @@ extensao/
   dashy.js             roda na aba do Dashy: lê o pipeline e registra as atividades
   dashy-conexao.js     conversa com a aba do Dashy (usado pelo painel e pela ponte)
   ponte-captura.js     reconhece o link da Discadora do Google para a ponte
+plataforma/            nova discadora interna, preditiva e manual (em construção, projeto separado na Vercel): veja plataforma/README.md
 ```

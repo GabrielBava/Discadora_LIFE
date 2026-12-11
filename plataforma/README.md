@@ -151,6 +151,7 @@ plataforma/
 ├── docs/IMPLANTACAO.md                   passo a passo: Supabase, Vercel, usuários e Api4Com
 ├── docs/PLANO.md                         plano técnico (schema, segurança, motor, métricas, marcos)
 ├── supabase/migrations/0001_schema.sql   schema, RLS, RPCs, Realtime e Cron
+├── supabase/migrations/0002_permissoes_backend.sql  permissões do backend (projetos com a 0001 antiga)
 ├── vercel.json                           site estático + rotas /api + cabeçalhos de segurança
 ├── package.json                          só "type": "module" (sem dependências)
 ├── api/                                  rotas da Vercel (Node, sem dependências)

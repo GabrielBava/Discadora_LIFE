@@ -70,6 +70,7 @@ Para colocar no ar, siga o [`IMPLANTACAO.md`](IMPLANTACAO.md).
 plataforma/
 ├── docs/PLANO.md · docs/IMPLANTACAO.md este plano e o passo a passo de implantação
 ├── supabase/migrations/0001_schema.sql schema, RLS, RPCs, Realtime, pg_cron e dados de referência
+├── supabase/migrations/0002_permissoes_backend.sql permissões do backend nas tabelas (atualização)
 ├── vercel.json                         site estático + rotas /api + cabeçalhos de segurança (região gru1)
 ├── package.json                        "type": "module", sem dependências
 ├── api/                                Vercel Functions (Node 22)

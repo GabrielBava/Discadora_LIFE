@@ -86,7 +86,14 @@ A migration cria:
 - o Realtime de 10 tabelas, para as telas se atualizarem sozinhas;
 - a tarefa do Cron;
 - os dados de referência: turnos, motivos de pausa, DDDs e a **Campanha
-  padrão**.
+  padrão**;
+- as permissões do backend nas tabelas.
+
+> **Já aplicou a 0001 antes de 11/12/2026?** Rode também a
+> [`0002_permissoes_backend.sql`](https://github.com/GabrielBava/Discadora_LIFE/blob/claude/bold-dijkstra-0jqdvn/plataforma/supabase/migrations/0002_permissoes_backend.sql)
+> do mesmo jeito (copiar, colar e **Run**). Projetos Supabase novos não dão
+> mais ao backend permissão automática nas tabelas, e sem ela o cadastro de
+> usuário dá "Erro inesperado no servidor". Ela pode rodar mais de uma vez.
 
 ### 1.4 Conferir
 
@@ -99,8 +106,12 @@ select public.srv_diagnostico();
 Esperado (os números de usuários aparecem depois do passo 1.6):
 
 ```json
-{"pg_cron": true, "job_manutencao": true, "realtime_tabelas": 10, "campanhas": 1, ...}
+{"pg_cron": true, "job_manutencao": true, "realtime_tabelas": 10, "campanhas": 1,
+ "permissoes_backend": true, "permissoes_navegador": true, ...}
 ```
+
+Se `permissoes_backend` vier `false`, rode a `0002_permissoes_backend.sql`
+(veja o aviso no passo 1.3).
 
 Se `pg_cron` ou `job_manutencao` vier `false`, ligue o Cron (passo 1.2) e
 rode só isto:
@@ -287,7 +298,9 @@ Essa página mostra só sim/não e contagens, nada secreto. O esperado:
   "supabase": {
     "alcancavel": true, "chave_publica_ok": true, "chave_secreta_ok": true,
     "schema_aplicado": true, "admins_ativos": 1, "realtime_tabelas": 10,
-    "pg_cron": true, "job_manutencao": true, "campanhas": 1
+    "pg_cron": true, "job_manutencao": true, "campanhas": 1,
+    "leitura_backend_ok": true, "permissoes_backend": true,
+    "permissoes_navegador": true, "problemas": []
   }
 }
 ```
@@ -298,6 +311,7 @@ Essa página mostra só sim/não e contagens, nada secreto. O esperado:
 | `erro_chave_publica` | publishable key errada | copie de novo (1.7) |
 | `erro_chave_secreta: 401` | secret key errada ou de outro projeto | copie de novo (1.7) |
 | `schema_aplicado: false` com `chave_secreta_ok: true` | a migration não foi aplicada neste projeto | passo 1.3 |
+| `leitura_backend_ok: false` ou `permissoes_backend: false` | o backend está sem permissão nas tabelas | rode a `0002_permissoes_backend.sql` (aviso no passo 1.3) |
 | `admins_ativos: 0` | falta o primeiro admin | passo 1.6 |
 | `pg_cron: false` | Cron desligado | passo 1.4 (opcional, mas recomendado) |
 | `webhook: null` | sem `APP_URL` e sem endereço de produção | cadastre `APP_URL` e faça o Redeploy |
@@ -476,6 +490,7 @@ ligue para o seu celular. Não use número de cliente no teste.
 | Tela "A Discadora ainda não está pronta para uso" | variável faltando ou trocada | corrija o que a tela lista (passo 2.3) e faça o **Redeploy** |
 | Faixa "Simulação" no site publicado | `MODO_DEMONSTRACAO=1` sem as variáveis do Supabase (é o modo demonstração), ou Root Directory errado | cadastre as variáveis do Supabase e faça o Redeploy. Se o diagnóstico não abrir, confira **Settings → Build and Deployment → Root Directory** = `plataforma` |
 | "Não foi possível conectar ao servidor" | `SUPABASE_URL` errada, projeto pausado (Free) ou domínio próprio do Supabase | confira a URL (`https://xxxx.supabase.co`). Se o projeto estiver pausado, clique em *Restore* no Supabase. Um domínio próprio exige ajustar a CSP no `vercel.json` |
+| "Erro inesperado no servidor" ao cadastrar, editar ou bloquear usuário | o backend está sem permissão nas tabelas (projeto Supabase novo com a 0001 antiga) | rode a `0002_permissoes_backend.sql` no SQL Editor. O diagnóstico (passo 2.6) mostra `permissoes_backend` e a lista `problemas` |
 | "E-mail ou senha incorretos" | usuário não existe no Auth ou senha errada | admin → **Senha** gera uma provisória nova |
 | Login: "Seu acesso está inativo" ou "bloqueado" | perfil bloqueado ou criado direto no Supabase, fora da Discadora | admin → **Reativar**. Para o primeiro admin, veja o fim do passo 1.6 |
 | Login: "Acesso restrito: este e-mail não está liberado" | o usuário existe no Auth, mas não tem perfil | cadastre a pessoa pela Discadora (**Novo usuário**). Se o e-mail já existir no Auth, apague-o antes em **Authentication → Users** |

@@ -63,7 +63,25 @@ async function diagnostico(cfg, faltando) {
     else if (e.status === 404) s.chave_secreta_ok = true; // chave aceita, função ausente: migration não aplicada
     else s.erro = e.status || 'sem resposta';
   }
+  if (s.schema_aplicado) {
+    // Leitura de verdade com a chave secreta (é o que o cadastro e a telefonia fazem).
+    try {
+      await sb.ler('perfis', 'select=id&limit=1');
+      s.leitura_backend_ok = true;
+    } catch (e) {
+      s.leitura_backend_ok = false;
+      s.erro_leitura_backend = e.status || 'sem resposta';
+    }
+    const problemas = [];
+    if (!s.leitura_backend_ok || s.permissoes_backend === false || s.permissoes_backend === undefined) {
+      problemas.push('O backend está sem permissão nas tabelas: rode supabase/migrations/0002_permissoes_backend.sql no SQL Editor.');
+    }
+    if (s.permissoes_navegador === false) problemas.push('O navegador está sem leitura em algumas tabelas: rode a migration 0001 de novo num projeto limpo.');
+    if (!(s.admins_ativos > 0)) problemas.push('Nenhum administrador ativo: siga a etapa 1.6 do guia de implantação.');
+    s.problemas = problemas;
+  }
   r.supabase = s;
-  r.pronto = !faltando.length && s.schema_aplicado && s.chave_publica_ok && (s.admins_ativos || 0) > 0;
+  r.pronto = !faltando.length && s.schema_aplicado && s.chave_publica_ok && (s.admins_ativos || 0) > 0
+    && s.leitura_backend_ok === true && s.permissoes_backend === true && s.permissoes_navegador !== false;
   return r;
 }

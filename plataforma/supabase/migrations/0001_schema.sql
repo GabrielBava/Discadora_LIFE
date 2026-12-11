@@ -6,6 +6,8 @@
 --   Supabase > SQL Editor > New query > cole este arquivo inteiro > Run.
 --   Tudo roda numa transação: se der erro, nada fica pela metade.
 --   (Quem usa a CLI pode rodar "supabase db push" com o projeto linkado.)
+-- (Projetos que aplicaram uma versão anterior desta migration: rodem também a
+--  0002_permissoes_backend.sql, que dá ao backend as permissões nas tabelas.)
 -- Depois de aplicar (passo a passo completo em plataforma/docs/IMPLANTACAO.md):
 --   * Authentication > Sign In / Providers: desligar "Allow new users to sign up".
 --   * Primeiro admin: inserir o e-mail em public.lista_acesso com papel 'admin'
@@ -1474,10 +1476,24 @@ as $$
 declare
   v_cron boolean := exists (select 1 from pg_extension where extname = 'pg_cron');
   v_job  boolean := false;
+  v_sem_backend   text[];
+  v_sem_navegador text[];
 begin
   if v_cron then
     execute 'select exists (select 1 from cron.job where jobname = ''discadora-manutencao'')' into v_job;
   end if;
+  -- Permissões nas tabelas: o backend (service_role) lê e grava; o navegador (authenticated) lê pela RLS.
+  select coalesce(array_agg(c.relname::text order by c.relname), '{}') into v_sem_backend
+    from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind in ('r', 'v')
+     and not (pg_catalog.has_table_privilege('service_role', c.oid, 'select')
+              and (c.relkind = 'v' or (pg_catalog.has_table_privilege('service_role', c.oid, 'insert')
+                                       and pg_catalog.has_table_privilege('service_role', c.oid, 'update')
+                                       and pg_catalog.has_table_privilege('service_role', c.oid, 'delete'))));
+  select coalesce(array_agg(c.relname::text order by c.relname), '{}') into v_sem_navegador
+    from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind in ('r', 'v')
+     and not pg_catalog.has_table_privilege('authenticated', c.oid, 'select');
   return jsonb_build_object(
     'pg_cron', v_cron,
     'job_manutencao', v_job,
@@ -1485,7 +1501,11 @@ begin
     'admins_ativos', (select count(*) from public.perfis where papel = 'admin' and status = 'ativo'),
     'usuarios', (select count(*) from public.perfis),
     'na_lista_de_acesso', (select count(*) from public.lista_acesso),
-    'campanhas', (select count(*) from public.campanhas));
+    'campanhas', (select count(*) from public.campanhas),
+    'permissoes_backend', cardinality(v_sem_backend) = 0,
+    'tabelas_sem_permissao_backend', to_jsonb(v_sem_backend),
+    'permissoes_navegador', cardinality(v_sem_navegador) = 0,
+    'tabelas_sem_leitura_navegador', to_jsonb(v_sem_navegador));
 end
 $$;
 
@@ -1652,6 +1672,15 @@ grant execute on function public.srv_salvar_credenciais(uuid, text, text, text, 
                           public.srv_aplicar_fim(uuid, text, jsonb), public.srv_tabular(uuid, uuid, jsonb),
                           public.srv_diagnostico()
   to service_role;
+
+-- O backend (chave secreta = papel service_role) lê e grava as tabelas pela API.
+-- Projetos Supabase novos não dão mais essas permissões sozinhos: ficam explícitas aqui.
+grant select, insert, update, delete on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to service_role;
+alter default privileges for role postgres in schema public
+  grant select, insert, update, delete on tables to service_role;
+alter default privileges for role postgres in schema public
+  grant usage, select on sequences to service_role;
 
 -- =====================================================================
 -- Realtime (as telas se atualizam sozinhas) e pg_cron (sessões sem sinal)

@@ -1,6 +1,7 @@
 // Health check do posto (no login e a cada Play): token Api4Com, webphone e áudio.
-// Token e ramal são conferidos no servidor (Marco 3: GET /api/saude). O áudio é
-// conferido de verdade no navegador (microfone via getUserMedia).
+// Token, ramal e webhook são conferidos no servidor (produção: /api/telefonia,
+// ação "saude"). O áudio é conferido de verdade no navegador (getUserMedia) ou
+// fica com a extensão Webphone da Api4Com.
 
 export const ITENS_SAUDE = [
   { codigo: 'token', rotulo: 'Token Api4Com' },
@@ -41,9 +42,9 @@ export async function verificarPosto({ usuario, telefonia, modoAudio, aoItem = (
 
   marcar('token', { estado: 'verificando', detalhe: 'Consultando o servidor…' });
   const token = await telefonia.verificarToken(usuario);
-  marcar('token', { estado: token.ok ? 'ok' : 'falha', detalhe: token.detalhe });
+  marcar('token', { estado: token.ok ? 'ok' : 'falha', detalhe: token.detalhe, semToken: Boolean(token.semToken) });
 
-  const extensao = usuario.modo_webphone === 'extensao';
+  const extensao = usuario.modo_webphone === 'extensao' || Boolean(telefonia.soExtensao);
   marcar('webphone', { estado: 'verificando', detalhe: extensao ? 'Conferindo a extensão Webphone Api4Com…' : 'Registrando o ramal…' });
   const webphone = extensao ? await telefonia.verificarExtensao(usuario) : await telefonia.registrarWebphone(usuario);
   marcar('webphone', { estado: webphone.ok ? 'ok' : 'falha', detalhe: webphone.detalhe, podeUsarExtensao: !extensao && !webphone.ok });

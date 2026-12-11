@@ -1,8 +1,13 @@
 # Discadora Life · Preditiva & Manual: plano técnico
 
 Plano curto do projeto: o que é, como as peças se encaixam, o schema do banco e a
-ordem de entrega. O MVP navegável (Marco 1) está em `plataforma/public/` e roda
-inteiro no navegador, com dados e telefonia simulados.
+ordem de entrega. Os Marcos 1, 2 e 3 estão prontos:
+
+- o site está em `plataforma/public/` e as rotas da Vercel em `plataforma/api/`;
+- com as variáveis do Supabase, a plataforma roda em modo produção;
+- sem elas, abre em modo simulação.
+
+Para colocar no ar, siga o [`IMPLANTACAO.md`](IMPLANTACAO.md).
 
 ---
 
@@ -37,45 +42,56 @@ inteiro no navegador, com dados e telefonia simulados.
 ## 2. Arquitetura
 
 ```
- Navegador (SPA estática, Vercel)                 Vercel Functions (/api)                 Supabase
- ┌───────────────────────────────┐   JWT do      ┌───────────────────────────┐ service  ┌────────────────────┐
- │ UI SDR / Admin                │   Supabase    │ discar · desligar · tabular│ role     │ Postgres + RLS     │
- │ discador (máquina de estados) │──────────────▶│ saude · importar · token   │────────▶│ Auth (convite)     │
- │ webphone (libwebphone)        │               │ webhook Api4Com            │          │ Realtime           │
- │ domínio puro (custos, motor…) │◀── Realtime ──┤ domínio puro (mesmos .js)  │          │ pg_cron (sessões)  │
- └──────────────┬────────────────┘               └─────────────┬─────────────┘          └────────────────────┘
-                │ SIP/WebRTC (ramal do próprio usuário)         │ token do usuário (só aqui)
+ Navegador (SPA estática, Vercel)                Vercel Functions (/api)                   Supabase
+ ┌───────────────────────────────┐               ┌──────────────────────────────┐          ┌────────────────────┐
+ │ UI SDR / Admin                │   JWT do      │ telefonia: saude · discar    │ secret   │ Postgres + RLS     │
+ │ discador (máquina de estados) │──────────────▶│   desligar · tabular         │────────▶ │ Auth (sem cadastro │
+ │ espelho em memória + Realtime │   Supabase    │ usuarios: cadastro · token   │ key      │  aberto)           │
+ │ domínio puro (custos, motor…) │◀── Realtime ──│ webhook assinado por SDR     │          │ Realtime · pg_cron │
+ └──────────────┬────────────────┘               └──────────────┬───────────────┘          └────────────────────┘
+                │ áudio: extensão Webphone Api4Com              │ token do usuário (só aqui, cifrado no banco)
                 ▼                                               ▼
-           Api4Com (ramal)  ◀───────────────────────────  Api4Com API  ──webhook──▶ /api/api4com/webhook
+           Api4Com (ramal)  ◀─────────────────────────  Api4Com API  ──webhook──▶ /api/webhook?u=&s=
 ```
 
 - **Leituras** (leads, chamadas, métricas) vão direto ao Supabase com o JWT do
   usuário; a RLS decide o que cada um vê.
-- **Escritas sensíveis** (discar, desligar, tabular, importar, custo, stop-loss)
-  passam pelas rotas `/api`, que usam a service role e os **mesmos módulos de
-  domínio** do navegador (`js/dominio/*.js` não dependem de DOM).
-- **Sessão e pausa** usam funções RPC no Postgres (`iniciar_sessao`, `heartbeat`,
-  `pausar`, `retomar`), porque precisam ser atômicas e rápidas.
+- **Escritas sensíveis** passam pelas rotas `/api`: discar, desligar, tabular,
+  custo, stop-loss, cadastro de usuários e token. As rotas usam a chave secreta
+  e os **mesmos módulos de domínio** do navegador (`js/dominio/*.js` não
+  dependem de DOM).
+- **Sessão, pausa e importação** usam funções RPC no Postgres
+  (`iniciar_sessao`, `heartbeat`, `pausar`, `retomar`, `importar_base`), porque
+  precisam ser atômicas e rápidas.
 
 ## 3. Estrutura de pastas
 
 ```
 plataforma/
-├── docs/PLANO.md                      este plano
-├── supabase/migrations/0001_schema.sql schema, RLS, RPCs e dados de referência
-├── vercel.json                         site estático + cabeçalhos de segurança
-└── public/                             MVP navegável (Marco 1)
+├── docs/PLANO.md · docs/IMPLANTACAO.md este plano e o passo a passo de implantação
+├── supabase/migrations/0001_schema.sql schema, RLS, RPCs, Realtime, pg_cron e dados de referência
+├── vercel.json                         site estático + rotas /api + cabeçalhos de segurança (região gru1)
+├── package.json                        "type": "module", sem dependências
+├── api/                                Vercel Functions (Node 22)
+│   ├── config.js                       modo do site e diagnóstico
+│   ├── usuarios.js                     cadastro, senha, bloqueio, token Api4Com
+│   ├── telefonia.js                    saude, discar, desligar, tabular, conferir
+│   ├── webhook.js                      avisos da Api4Com (URL assinada por usuário)
+│   └── _lib/                           ambiente, Supabase (REST/Auth Admin), Api4Com, cifra, chamadas
+└── public/                             site (SPA): produção ou simulação
     ├── index.html · css/app.css · fontes/ · img/
     └── js/
-        ├── app.js                      inicialização, rotas (#/…) e casca
+        ├── app.js                      inicialização, detecção do modo, rotas (#/…) e casca
         ├── config.js                   constantes de domínio (tabulações, retornos, DDDs…)
-        ├── relogio.js                  relógio (real ou simulado, com turno forçado)
+        ├── relogio.js                  relógio (real em produção; simulado com turno forçado)
         ├── util.js                     formatação, HTML seguro, datas
         ├── discador.js                 máquina de estados do SDR (Play → discar → pop-up → tabular)
         ├── dados/
-        │   ├── local.js                banco local (IndexedDB) com "RLS" simulada
-        │   ├── repositorio.js          interface única de dados (Marco 2: Supabase)
-        │   └── semente.js              30 dias de dados fictícios determinísticos
+        │   ├── repositorio.js          interface única de dados
+        │   ├── local.js · semente.js   simulação: IndexedDB com "RLS" simulada e 30 dias fictícios
+        │   ├── nuvem.js · formato.js   produção: cliente Supabase (chave pública) e conversão de linhas
+        │   ├── espelho.js              produção: cópia em memória, Realtime e atualização a cada 15 s
+        │   └── remoto.js               produção: repositório sobre o espelho, RPCs e /api
         ├── dominio/                    regras puras, reaproveitadas no backend
         │   ├── turnos.js               turnos, janelas por DDD e fuso
         │   ├── motor.js                elegibilidade, prioridade e reagendamento
@@ -85,14 +101,15 @@ plataforma/
         │   ├── metricas.js             dashboard, saúde de bina, DDD, fechamento
         │   └── esteira.js              linha do tempo do lead
         ├── telefonia/
-        │   ├── api4com.js              mapa de hangupCause/eventos + cliente das rotas /api
-        │   ├── simulador.js            Api4Com simulada (mesmo formato de webhook)
+        │   ├── api4com.js              mapa de hangupCause/eventos e erros da Api4Com
+        │   ├── servidor.js             produção: telefonia pelas rotas /api + eventos do banco
+        │   ├── simulador.js            simulação: Api4Com simulada (mesmo formato de webhook)
         │   └── limite.js               rate limit por rota (janela de 1 minuto)
         ├── sessao/
-        │   ├── auth.js                 login e papéis (Marco 2: Supabase Auth)
-        │   ├── sessao.js               sessão única, heartbeat e pausa automática
-        │   └── saude.js                health check: token, webphone e áudio
-        ├── vendor/planilha.js          leitura de .xlsx/.csv sem bibliotecas externas
+        │   ├── auth.js · auth_remota.js login e papéis (simulação · Supabase Auth)
+        │   ├── sessao.js · pulso.js    sessão única, heartbeat (Web Worker) e pausa automática
+        │   └── saude.js                verificação do posto: token, ramal, webhook e áudio
+        ├── vendor/                     planilha.js (.xlsx/.csv) e supabase.js (supabase-js, MIT)
         └── ui/                         telas (SDR e Admin), gráficos e componentes
 ```
 
@@ -129,28 +146,48 @@ para `anon`/`authenticated`.
 
 ## 5. Segurança
 
-1. **Tokens Api4Com**: cifrados com AES-256-GCM no backend (chave em variável
-   de ambiente da Vercel), em `privado.credenciais_api4com`. A validação usa
-   `GET /users/me`; um 401 marca `token_status = 'invalido'`.
-2. **Ramal do webphone embutido**: a libwebphone roda no navegador e precisa de
-   domínio, ramal e senha SIP. A rota `/api/webphone/credenciais` entrega esses
-   dados **só ao dono do ramal**, sem cache, e o navegador os guarda apenas em
-   memória. O token, que permite ligar em nome do usuário, nunca sai do backend.
-3. **Webhook**: uma URL por usuário com segredo aleatório
-   (`/api/api4com/webhook/{usuario}/{segredo}`). O hash do segredo fica no
-   banco. O webhook responde 200 na hora e processa depois, com idempotência
-   por `id + eventType`. Telefone e gravação não vão para logs.
-4. **Acesso interno**: convite + lista de acesso + perfil ativo + RLS. Enquanto
-   o Marco 2 não chega, publique o MVP só com a *Deployment Protection* da
-   Vercel ligada e **sem dados reais**.
+1. **Tokens Api4Com**:
+   - um por usuário, cifrados com AES-256-GCM no backend, em
+     `privado.credenciais_api4com`;
+   - a chave é derivada de `CHAVE_CRIPTOGRAFIA` (variável da Vercel) com
+     scrypt;
+   - a validação usa `GET /users/me`, e um 401 marca
+     `token_status = 'invalido'`;
+   - o token nunca volta ao navegador.
+2. **Webphone**: no modo produção, o áudio sai pela extensão Webphone Api4Com,
+   numa janela do Chrome. O webphone embutido (libwebphone) fica para depois:
+   ele precisa de credenciais SIP no navegador, que só poderão ser entregues
+   ao dono do ramal, sem cache.
+3. **Webhook**:
+   - uma URL por usuário, assinada:
+     `/api/webhook?u={usuario}&s={HMAC-SHA256}`, com a chave também derivada
+     de `CHAVE_CRIPTOGRAFIA`;
+   - assinatura inválida recebe 401;
+   - idempotência por `id + eventType` (`srv_registrar_aviso`);
+   - telefone e gravação ficam fora dos logs.
+4. **Acesso interno**:
+   - o cadastro público fica desligado no Supabase;
+   - o admin cria cada usuário pela rota `/api/usuarios` (Auth Admin API,
+     lista de acesso, perfil ativo e senha provisória trocada no primeiro
+     login);
+   - bloquear = perfil inativo + ban no Auth + sessão encerrada;
+   - a RLS vale em todas as tabelas;
+   - a Deployment Protection da Vercel fica em *Standard*, porque o webhook
+     precisa alcançar a produção.
 5. **Sessão única**: índice único parcial em `sessoes` (1 aberta por usuário).
    O login novo encerra a anterior, e a aba antiga recebe o aviso pelo Realtime.
-6. **Heartbeat**: a cada 15 s. Se a conexão cai, o navegador pausa sozinho. Se
-   a aba fecha ou o heartbeat para por 45 s, o pg_cron encerra a sessão e
-   registra a pausa automática.
-7. **CSP** restrita (`script-src 'self'`), `X-Frame-Options: DENY`,
-   `Permissions-Policy` liberando só o microfone para o próprio site,
-   `noindex`.
+6. **Heartbeat**:
+   - a cada 15 s, num Web Worker, para não atrasar em aba de fundo;
+   - se a conexão cai, o navegador pausa sozinho;
+   - a aba fechada encerra a sessão (`keepalive`);
+   - sem sinal por 45 s, o pg_cron (ou quem estiver online) encerra a sessão e
+     registra a pausa automática.
+7. **CSP** restrita:
+   - `script-src 'self'`;
+   - conexões só com o próprio site e `*.supabase.co`;
+   - `X-Frame-Options: DENY`;
+   - `Permissions-Policy` liberando só o microfone para o próprio site;
+   - `noindex`.
 
 ## 6. Motor de discagem (regras)
 
@@ -251,23 +288,32 @@ falso.
 | Marco | Entrega | Pronto quando |
 |---|---|---|
 | **1. MVP visual com simulação** (entregue) | SPA completa com dados e Api4Com simulados; papéis Admin/SDR; Play/Pausa; pop-up; tabulação; esteira; custo e CAC; transbordo; dashboard D/S/M; saúde de bina; fechamento | navegação completa sem erros; regras do motor e do stop-loss testadas |
-| **2. Supabase, Auth e RLS** | aplicar a migration; `repositorio.js` com adaptador Supabase; login por convite; RPCs de sessão e pausa; pg_cron do heartbeat; importação via `/api/importar` | SDR só vê os próprios dados; perfil inativo é bloqueado; sessão única funcionando entre dispositivos |
-| **3. Api4Com e Webphone** | rotas `/api` (saúde, discar, desligar, tabular, token, webhook); token cifrado; libwebphone embutida com o modo extensão como alternativa; Realtime do webhook | ligação real ponta a ponta; 401/424/429 tratados; nenhum segredo no navegador |
+| **2. Supabase, Auth e RLS** (entregue) | aplicar a migration; repositório remoto (Supabase) com espelho em memória e Realtime; cadastro pelo admin com senha provisória; RPCs de sessão e pausa; pg_cron do heartbeat; importação pela RPC `importar_base` | SDR só vê os próprios dados; perfil inativo é bloqueado; sessão única funcionando entre dispositivos |
+| **3. Api4Com e Webphone** (entregue, com a extensão Webphone; webphone embutido adiado) | rotas `/api` (saúde, discar, desligar, tabular, conferir, token, webhook); token cifrado; webhook assinado por usuário; áudio pela extensão Webphone Api4Com; Realtime do webhook | ligação real ponta a ponta; 401/424/429 tratados; nenhum segredo no navegador |
 | **4. Motor, custos e analytics** | `reservar_proximo_lead` no servidor; stop-loss no webhook; views de métricas; fechamento automático; leitura de leads do CRM (Dashy) | números do dashboard batem com a Lista de Chamadas da Api4Com |
 
-## 9. Rotas do backend (contratos para os Marcos 2 e 3)
+## 9. Rotas do backend (implementadas)
+
+Todas ficam em `plataforma/api/`, sem dependências. As rotas `usuarios` e
+`telefonia` exigem o JWT do Supabase Auth (`Authorization: Bearer`).
 
 | Rota | Entrada | Faz |
 |---|---|---|
-| `GET /api/saude` | JWT | `GET /users/me` com o token do usuário e devolve o status do token e do ramal |
-| `GET /api/webphone/credenciais` | JWT (dono) | domínio, ramal e senha SIP, `no-store` |
-| `POST /api/discar` | `{leadId, modo}` | confere perfil, trava, elegibilidade e cota; faz `POST /calls` com `metadata {gateway, callRef}` e grava a chamada |
-| `POST /api/desligar` | `{chamadaId}` | `POST /calls/{id}/hangup` |
-| `POST /api/chamadas/tabular` | `{chamadaId, tabulacao, observacao?, agendadoPara?}` | grava a tabulação, atualiza o lead e aplica o stop-loss |
-| `POST /api/api4com/webhook/{usuario}/{segredo}` | aviso Api4Com | idempotência; atualiza a chamada; calcula o custo; aplica o stop-loss |
-| `PUT /api/usuarios/{id}/token` | `{token}` (admin ou o próprio usuário) | valida, busca o ramal (`GET /integrations`, gateway `sippulse`), configura o webhook (`PATCH /integrations`) e grava cifrado |
-| `POST /api/importar` | `{campanhaId, nome, linhas[]}` | valida com `dominio/importacao.js` e grava a base e os leads |
-| `GET /api/crm/leads` | filtros | lê os leads do Dashy para importar |
+| `GET /api/config` | nada | modo do site: `producao` (URL e chave **pública** do Supabase), `configuracao_pendente` (503) ou 404 sem backend |
+| `GET /api/config?diagnostico=1` | nada | conferência da implantação: só sim/não e contagens |
+| `POST /api/usuarios` `criar` · `atualizar` · `redefinir_senha` | admin | cadastro pelo Auth Admin API, edição, bloqueio/reativação (com ban) e senha provisória |
+| `POST /api/usuarios` `token` · `remover_token` · `reconfigurar` | admin ou o próprio | valida o token (`GET /users/me`) ou gera um com e-mail e senha da Api4Com; busca o ramal (`GET /integrations`, gateway `sippulse`); configura o webhook (`PATCH /integrations`, gateway `discadora-preditiva`); grava cifrado |
+| `POST /api/telefonia` `saude` | SDR | token, ramal e webhook (refaz o webhook se preciso) |
+| `POST /api/telefonia` `discar` | `{leadId, modo}` | confere perfil, trava, elegibilidade e cota; grava a chamada; `POST /calls` com `metadata {gateway, callRef}` |
+| `POST /api/telefonia` `desligar` | `{chamadaId}` | `POST /calls/{id}/hangup` (404 = já encerrada) |
+| `POST /api/telefonia` `tabular` | `{chamadaId, tabulacao, observacao?, agendadoPara?}` | grava a tabulação, atualiza o lead e aplica o stop-loss |
+| `POST /api/telefonia` `conferir` | SDR | fecha ligações que ficaram abertas (`GET /calls`) |
+| `POST /api/webhook?u=&s=` | aviso Api4Com v1.8 | `channel-answer` e `channel-hangup`: idempotência, atendimento, fim, custo, gravação e stop-loss |
+
+Leituras e escritas simples vão direto do navegador ao Supabase, com RLS e
+RPCs: sessão, heartbeat, pausa, travas, transbordo, fechamento e importação
+(`importar_base`, em lotes). A leitura de leads do CRM (Dashy) fica para o
+Marco 4.
 
 ## 10. Riscos e pontos a decidir
 

@@ -173,9 +173,6 @@ export async function enviarParaTransbordo(ctx, leadId, regra = { motivo: 'manua
   if (ja) throw new Error('Este lead já está na fila de transbordo.');
   const dono = ctx.nomes().get(lead.dono_id) || ctx.usuario.nome;
   const item = criarItemTransbordo({ lead, campanha, regra, sdrNome: dono, agora: agora() });
-  await repo.transbordo.criar(item);
-  await repo.leads.atualizar(lead.id, { status: 'transbordo', proxima_tentativa_em: null });
-  await repo.eventos.criar({ lead_id: lead.id, tipo: 'transbordo', descricao: `Enviado para mensagem: ${regra.texto}` });
-  return item;
+  return repo.transbordo.enviarManual({ item, regra });
 }
 

@@ -1,12 +1,14 @@
 // Constantes de domínio da Discadora Life (Preditiva & Manual).
 // Os códigos batem com os tipos do schema (supabase/migrations/0001_schema.sql).
 
-export const VERSAO = '0.1.0';
+export const VERSAO = '1.0.0';
 
-// 'simulacao' = MVP (banco local + Api4Com simulada). Marco 2/3: 'producao'.
-export const MODO = 'simulacao';
+// O modo (simulação ou produção) é decidido ao abrir a página, pela rota
+// /api/config: sem ela (site estático ou local) roda a simulação.
 
-export const GATEWAY_WEBHOOK = 'discadora-life';
+// metadata.gateway das ligações e do webhook (o mesmo do backend: api/_lib/ambiente.js).
+// Diferente do "discadora-life" da extensão v1.x, para as duas não se misturarem.
+export const GATEWAY_WEBHOOK = 'discadora-preditiva';
 
 export const TABULACOES = [
   { codigo: 'conversou', rotulo: 'Conversou', dica: 'Falou com o lead, sem agendamento', contato: true, tecla: '1' },

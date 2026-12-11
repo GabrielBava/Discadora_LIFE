@@ -66,15 +66,15 @@ export default {
                 <strong>Arraste a planilha aqui ou clique para escolher</strong>
                 <span class="fraco pequeno">.xlsx ou .csv no padrão acima</span>
               </label>
-              <div style="display:grid;gap:8px">
+              ${ctx.producao ? html`<p class="fraco pequeno">${icone('banco', 'p')} Leitura direta do CRM (Dashy): numa próxima etapa. Por enquanto, exporte do CRM para planilha no padrão acima.</p>` : html`<div style="display:grid;gap:8px">
                 <span class="rotulo">Ou ler do CRM (Dashy)</span>
                 <div class="filtros">
                   <select class="campo" data-crm-campanha>${campanhas.map((c) => html`<option value="${c.id}">${c.nome}</option>`)}</select>
                   <select class="campo" data-crm-qtd style="min-width:120px"><option value="20">20 leads</option><option value="50" selected>50 leads</option><option value="100">100 leads</option></select>
                   <button type="button" class="btn" data-acao="crm">${icone('banco', 'p')} Ler do CRM</button>
                 </div>
-                <p class="fraco pequeno">Simulado no MVP. No Marco 2, a leitura passa pela rota GET /api/crm/leads e a chave do Dashy fica só no servidor.</p>
-              </div>
+                <p class="fraco pequeno">Simulado no MVP: gera leads de exemplo. No sistema real, a leitura passa por uma rota do servidor e a chave do Dashy fica só lá.</p>
+              </div>`}
             </div>
           </section>
           <section class="cartao" data-previa hidden></section>
@@ -151,6 +151,7 @@ export default {
       const momento = agora();
       const grupos = agrupar(validas, (l) => l.dados.campanha_id);
       let total = 0;
+      let duplicados = 0;
       let primeira = true;
       for (const [campanhaId, linhas] of grupos) {
         const campanha = campanhas.find((c) => c.id === campanhaId);
@@ -168,19 +169,23 @@ export default {
           proxima_tentativa_em: null, agendado_para: null, criado_em: momento + i, atualizado_em: momento,
         }));
         const eventos = leads.map((l) => ({ id: uuid(), lead_id: l.id, usuario_id: ctx.usuario.id, tipo: 'importado', descricao: `Importado na base “${nome}”${estado.origem === 'crm' ? ' (CRM)' : ''}`, criado_em: momento }));
+        let r;
         try {
-          await repo.bases.criar({ base, leads, eventos });
+          r = await repo.bases.criar({ base, leads, eventos });
         } catch (e) {
           toast(e.message, 'critico');
+          if (total) toast(`${numero(total)} lead(s) já tinham sido importados antes do erro.`, 'atencao', 7000);
           return;
         }
-        total += leads.length;
+        // Produção: o banco confere de novo e pula telefone que já existe na campanha.
+        total += r?.importados ?? leads.length;
+        duplicados += r?.duplicados || 0;
         primeira = false;
       }
       ctx.discador?.reavaliar();
       estado = null;
       montar(previa, html`<div class="corpo" style="display:grid;gap:12px">
-        ${aviso(html`<strong>${numero(total)} lead(s) importado(s)</strong> em “${nomeBase}”${rejeitadas ? `; ${rejeitadas} linha(s) ficaram de fora` : ''}. Eles já entram na fila da preditiva, respeitando turnos e janelas.`, 'bom')}
+        ${aviso(html`<strong>${numero(total)} lead(s) importado(s)</strong> em “${nomeBase}”${rejeitadas ? `; ${rejeitadas} linha(s) ficaram de fora` : ''}${duplicados ? `; ${duplicados} telefone(s) já eram leads nesta campanha e foram pulados` : ''}. Eles já entram na fila da preditiva, respeitando turnos e janelas.`, 'bom')}
         <div class="grupo-botoes">
           <a class="btn" href="#/leads">${icone('lista', 'p')} Ver os leads</a>
           ${ctx.discador ? html`<a class="btn primario" href="#/operacao">${icone('fone', 'p')} Ir para a operação</a>` : ''}
@@ -201,7 +206,7 @@ export default {
           ['João Pereira', '21 99876-5432', '', exemplo, 'Indicação', 'Pediu ligação à tarde'],
         ], 'Leads'));
       }
-      if (acao === 'crm') {
+      if (acao === 'crm' && !ctx.producao) {
         const campanha = campanhas.find((c) => c.id === raiz.querySelector('[data-crm-campanha]').value);
         const qtd = Number(raiz.querySelector('[data-crm-qtd]').value);
         const linhas = leadsDoCrm(qtd, campanha.nome, Date.now());

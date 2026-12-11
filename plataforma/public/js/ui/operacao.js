@@ -224,13 +224,16 @@ export default {
       montarResumo(el('posto-resumo'), ctx);
       montar(el('webphone'), html`
         <div class="visor">
-          <small>Ramal ${u.ramal || '—'} · BINA ${telefone(u.bina) || '—'} · ${u.modo_webphone === 'extensao' ? 'extensão Api4Com' : 'webphone embutido'}</small>
+          <small>Ramal ${u.ramal || '—'} · BINA ${telefone(u.bina) || '—'} · ${ctx.producao || u.modo_webphone === 'extensao' ? 'extensão Api4Com' : 'webphone embutido'}</small>
           <strong>${visor}</strong>
           <span class="tempo" ${desde ? html`data-desde="${desde}"` : ''}>${desde ? duracao((agora() - desde) / 1000) : '0:00'}</span>
         </div>
         <div>
           <span class="rotulo" style="margin-bottom:6px">Áudio da ligação</span>
-          ${segmentado('webphone', [{ valor: 'embutido', rotulo: 'Embutido' }, { valor: 'extensao', rotulo: 'Extensão Api4Com' }], u.modo_webphone, 'Modo do webphone')}
+          ${ctx.producao
+            ? html`<p class="pequeno" style="margin:0">${icone('headset', 'p')} Extensão <strong>Webphone Api4Com</strong> no Chrome: uma janela só, mostrando “Você está online”.</p>
+              <p class="fraco pequeno" style="margin:4px 0 0">Webphone embutido na discadora: em breve.</p>`
+            : segmentado('webphone', [{ valor: 'embutido', rotulo: 'Embutido' }, { valor: 'extensao', rotulo: 'Extensão Api4Com' }], u.modo_webphone, 'Modo do webphone')}
         </div>
         <div class="linha"><span>Ligações no último minuto</span><strong class="num">${cotaLig.usados}/${LIMITES_API4COM['POST /calls']}</strong></div>
         ${barra(cotaLig)}

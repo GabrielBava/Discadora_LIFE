@@ -11,6 +11,13 @@ const REAL = { base: null, marco: null, velocidade: 1, turnoForcado: null };
 
 // base = instante simulado no momento "marco" (relógio real). base null = relógio real.
 let estado = carregar();
+let travado = false;
+
+// Modo produção: relógio real sempre (a simulação não vale, nem a de outra aba).
+export function fixarRelogioReal() {
+  travado = true;
+  estado = { ...REAL };
+}
 
 function carregar() {
   try {
@@ -36,6 +43,7 @@ export const turnoForcado = () => estado.turnoForcado;
 export const aoMudar = (fn) => eventos.on('mudou', fn);
 
 export function definirVelocidade(v) {
+  if (travado) return;
   const atual = agora();
   const nova = Math.max(1, Number(v) || 1);
   if (nova === 1 && !estado.turnoForcado && Math.abs(atual - Date.now()) < 2000) {
@@ -50,6 +58,7 @@ export function definirVelocidade(v) {
 
 // Leva o relógio para o início de um turno de hoje (+5 min). Sem código, volta ao relógio real.
 export function forcarTurno(codigo) {
+  if (travado) return;
   const turno = codigo && TURNO[codigo];
   if (!turno) {
     estado = { ...REAL };
@@ -71,7 +80,7 @@ export const paraReal = (msSimulados) => msSimulados / estado.velocidade;
 // Outra aba mudou o relógio.
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {
-    if (e.key === CHAVE) {
+    if (e.key === CHAVE && !travado) {
       estado = carregar();
       eventos.emit('mudou', { ...estado });
     }

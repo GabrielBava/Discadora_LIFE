@@ -7,14 +7,29 @@ transbordo para mensagem e painéis de gestão.
 Esta pasta é independente da Discadora atual (extensão, Apps Script e site na
 raiz do repositório). Nada daqui altera aquelas versões.
 
-> **Situação: Marco 1 (MVP navegável com simulação).** Tudo roda no navegador,
-> com dados de demonstração e Api4Com simulada. Não há ligação real, login real
-> nem dado de cliente. O plano completo (schema, segurança, motor, métricas e
-> marcos) está em [`docs/PLANO.md`](docs/PLANO.md).
+> **Situação: Marcos 1, 2 e 3 prontos.** Publicada na Vercel com as variáveis
+> do Supabase, a plataforma roda em **modo produção**: login real (Supabase
+> Auth), dados no Supabase com RLS, ligações reais pela Api4Com com o token de
+> cada usuário guardado cifrado no backend. Sem essas variáveis (por exemplo,
+> abrindo `public/` no computador), ela abre em **modo simulação**, com dados
+> de demonstração.
+>
+> - **Colocar no ar (Supabase, Vercel e Api4Com):** [`docs/IMPLANTACAO.md`](docs/IMPLANTACAO.md)
+> - **Plano técnico** (schema, segurança, motor, métricas e marcos): [`docs/PLANO.md`](docs/PLANO.md)
 
-## Abrir no computador
+## Os dois modos
 
-O MVP é HTML, CSS e JavaScript puros, sem build. Ele precisa ser servido por
+Ao abrir, o site chama `GET /api/config`:
+
+| Resposta | Modo |
+|---|---|
+| 200 com `modo: producao` | **produção**: Supabase Auth, dados no Supabase, telefonia pelas rotas `/api` |
+| 503 com `modo: configuracao_pendente` | tela "ainda não está pronta", com as variáveis que faltam |
+| 404 (sem backend, como num servidor estático) | **simulação**: IndexedDB do navegador e Api4Com simulada |
+
+## Abrir no computador (modo simulação)
+
+O site é HTML, CSS e JavaScript puros, sem build. Ele precisa ser servido por
 HTTP (módulos JavaScript não abrem com dois cliques no arquivo):
 
 ```bash
@@ -54,7 +69,7 @@ O botão **Simulação** na faixa escura do topo abre as ferramentas de teste:
 Para testar a **sessão única**, abra outra aba e entre com o mesmo usuário: a
 primeira aba é desconectada.
 
-## O que já funciona no MVP
+## O que já funciona
 
 **SDR:** verificação do posto no login e a cada Play (token, webphone e áudio);
 Play/Pausa com motivos; discagem preditiva com zero-wait depois da tabulação;
@@ -76,54 +91,90 @@ bina, janelas por DDD).
 automática na queda; limites de chamadas da Api4Com por minuto; turnos, janela
 por DDD, intervalo e teto de tentativas; stop-loss para o transbordo.
 
-## Publicar na Vercel (opcional, só para demonstração)
+**Só no modo produção:**
 
-Crie um **segundo projeto** na Vercel apontando para este repositório, com:
+- login pelo Supabase Auth, sem cadastro aberto;
+- o admin cadastra pessoas com senha provisória, que é trocada no primeiro
+  acesso. O admin também redefine senhas, bloqueia, reativa e encerra sessões;
+- token Api4Com por usuário: colado ou gerado com o e-mail e a senha da
+  Api4Com. O servidor testa o token, acha o ramal, configura o webhook e
+  guarda tudo cifrado;
+- ligações reais (`POST /calls`) com o Webphone Api4Com. O atendimento e o fim
+  da ligação chegam pelo webhook, com duração, gravação e motivo;
+- telas atualizadas pelo Realtime (pílula "Ao vivo"), com atualização a cada
+  15 s quando o Realtime não está disponível;
+- a aba fechada encerra a sessão;
+- a importação de base aceita só o padrão rígido de colunas. A leitura do CRM
+  continua só na simulação.
 
-- **Root Directory:** `plataforma`
-- **Framework Preset:** Other (sem build; o `vercel.json` desta pasta já define
-  a pasta `public` e os cabeçalhos de segurança)
+## Publicar na Vercel
 
-Ligue a **Deployment Protection** do projeto. O projeto atual (raiz, extensão
-e painel) continua como está.
+Passo a passo completo em [`docs/IMPLANTACAO.md`](docs/IMPLANTACAO.md). Em
+resumo: um **segundo projeto** na Vercel, apontando para este repositório, com:
 
-O `vercel.json` aplica CSP restrita (`script-src 'self'`, sem scripts de
-terceiros), `X-Frame-Options: DENY`, `noindex` e libera o microfone só para o
-próprio site. Nos Marcos 2 e 3, a CSP precisa incluir o endereço do Supabase
-(`connect-src https://<projeto>.supabase.co wss://<projeto>.supabase.co`) e o
-WebSocket SIP da Api4Com usado pelo webphone.
+- **Root Directory:** `plataforma`;
+- **Framework Preset:** Other. O `vercel.json` desta pasta já define a pasta
+  `public`, a região São Paulo e os cabeçalhos de segurança;
+- as variáveis `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`,
+  `SUPABASE_SECRET_KEY`, `CHAVE_CRIPTOGRAFIA` e `APP_URL`.
+
+Deixe a Deployment Protection em **Standard**. A opção "All Deployments"
+bloquearia o webhook da Api4Com. Quem controla o acesso é o login da própria
+plataforma. O projeto atual (raiz, extensão e painel) continua como está.
+
+O `vercel.json` aplica:
+
+- CSP restrita (`script-src 'self'`, sem scripts de terceiros, conexões só
+  com o próprio site e `*.supabase.co`);
+- `X-Frame-Options: DENY` e `noindex`;
+- microfone liberado só para o próprio site.
 
 ## Segurança
 
-- Nenhum segredo no navegador. Os tokens da Api4Com (um por usuário) ficarão
-  só no backend, cifrados; a tela de usuários do MVP nem guarda o valor
-  digitado, só o status (válido, inválido, ausente).
-- Não coloque dados reais de clientes no MVP: ele não tem login real.
+- **Nenhum segredo no navegador.** O token da Api4Com de cada usuário fica só
+  no backend, cifrado (AES-256-GCM), no schema `privado`, que a API do
+  Supabase não expõe. A chave secreta do Supabase fica só nas variáveis da
+  Vercel.
+- **Acesso interno.** Não há cadastro aberto: o admin cadastra cada pessoa,
+  e bloquear encerra a sessão na hora. A RLS limita o SDR aos próprios dados.
+- **Webhook.** Cada usuário tem uma URL própria, assinada com HMAC. Avisos sem
+  assinatura válida são recusados.
+- **Simulação.** Não coloque dados reais de clientes no modo simulação: ele
+  não tem login real.
 - Detalhes em [`docs/PLANO.md`, seção 5](docs/PLANO.md#5-segurança).
 
 ## Estrutura
 
 ```
 plataforma/
+├── docs/IMPLANTACAO.md                   passo a passo: Supabase, Vercel, usuários e Api4Com
 ├── docs/PLANO.md                         plano técnico (schema, segurança, motor, métricas, marcos)
-├── supabase/migrations/0001_schema.sql   schema, RLS e RPCs do Marco 2
-├── vercel.json                           site estático + cabeçalhos de segurança
-└── public/                               MVP navegável
+├── supabase/migrations/0001_schema.sql   schema, RLS, RPCs, Realtime e Cron
+├── vercel.json                           site estático + rotas /api + cabeçalhos de segurança
+├── package.json                          só "type": "module" (sem dependências)
+├── api/                                  rotas da Vercel (Node, sem dependências)
+│   ├── config.js        modo do site e diagnóstico da implantação
+│   ├── usuarios.js      cadastro, senha, bloqueio e token Api4Com (cifrado)
+│   ├── telefonia.js     saúde do posto, discar, desligar, tabular e conferir
+│   ├── webhook.js       avisos da Api4Com (atendeu / desligou), por usuário
+│   └── _lib/            Supabase, Api4Com, cifra, regras das chamadas
+└── public/                               site (SPA)
     ├── index.html · css/ · fontes/ · img/
     └── js/
-        ├── dominio/      regras puras (motor, custos, stop-loss, métricas…), reaproveitadas no backend
-        ├── dados/        repositório de dados (hoje IndexedDB; no Marco 2, Supabase)
-        ├── telefonia/    cliente das rotas /api, Api4Com simulada e limites por minuto
+        ├── dominio/      regras puras (motor, custos, stop-loss, métricas…), usadas também no backend
+        ├── dados/        repositório: IndexedDB (simulação) ou Supabase (produção)
+        ├── telefonia/    rotas /api (produção), Api4Com simulada e limites por minuto
         ├── sessao/       login, sessão única, heartbeat e verificação do posto
         └── ui/           telas do SDR e do admin, gráficos e componentes
 ```
 
 ## Próximos marcos
 
-1. ~~MVP visual com simulação~~ (este)
-2. **Supabase, Auth e RLS:** aplicar a migration, login por convite, sessão
-   única e heartbeat no banco, `repositorio.js` lendo do Supabase.
-3. **Api4Com e Webphone:** rotas `/api` com o token de cada usuário, webhook,
-   webphone embutido com a extensão como alternativa.
+1. ~~MVP visual com simulação~~
+2. ~~Supabase, Auth e RLS~~: login real, cadastro pelo admin, sessão única e
+   heartbeat no banco, Realtime.
+3. ~~Api4Com~~: rotas `/api` com o token de cada usuário, webhook por usuário
+   e áudio pela extensão Webphone Api4Com. O webphone **embutido** fica para
+   depois.
 4. **Motor, custos e analytics no servidor:** reserva do próximo lead,
-   stop-loss no webhook, fechamento automático, leitura de leads do CRM.
+   fechamento automático e leitura de leads do CRM (Dashy).

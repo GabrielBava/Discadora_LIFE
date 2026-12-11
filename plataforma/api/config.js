@@ -1,0 +1,61 @@
+// GET /api/config — o que o navegador precisa para entrar em modo produção:
+// URL do Supabase e a chave PÚBLICA (publishable). Nada secreto sai daqui.
+// GET /api/config?diagnostico=1 — conferência da implantação (só sim/não e contagens).
+
+import { configuracao, pendencias, VERSAO_API, GATEWAY } from './_lib/ambiente.js';
+import { rota, responder, parametros } from './_lib/http.js';
+import { criarSupabase } from './_lib/supabase.js';
+
+export default rota(['GET'], async (req, res) => {
+  const cfg = configuracao();
+  const faltando = pendencias(cfg);
+  if (parametros(req).has('diagnostico')) {
+    responder(res, 200, await diagnostico(cfg, faltando));
+    return;
+  }
+  if (faltando.length) {
+    responder(res, 503, { modo: 'configuracao_pendente', pendencias: faltando, versao: VERSAO_API });
+    return;
+  }
+  responder(res, 200, { modo: 'producao', supabaseUrl: cfg.supabaseUrl, supabaseKey: cfg.chavePublica, versao: VERSAO_API, gateway: GATEWAY });
+});
+
+async function diagnostico(cfg, faltando) {
+  const r = {
+    versao: VERSAO_API,
+    fuso_servidor: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    hora_servidor: new Date().toLocaleString('pt-BR'),
+    variaveis: {
+      SUPABASE_URL: Boolean(cfg.supabaseUrl),
+      SUPABASE_PUBLISHABLE_KEY: Boolean(cfg.chavePublica),
+      SUPABASE_SECRET_KEY: Boolean(cfg.chaveSecreta),
+      CHAVE_CRIPTOGRAFIA: cfg.chaveCripto.length >= 32,
+      APP_URL: cfg.appUrl || null,
+    },
+    pendencias: faltando,
+    webhook: cfg.appUrl ? `${cfg.appUrl}/api/webhook` : null,
+    supabase: null,
+  };
+  if (!cfg.supabaseUrl || !cfg.chaveSecreta || !cfg.chavePublica) return r;
+  const sb = criarSupabase(cfg);
+  const s = { alcancavel: false, chave_publica_ok: false, chave_secreta_ok: false, schema_aplicado: false };
+  try {
+    await sb.saude();
+    s.alcancavel = true;
+    s.chave_publica_ok = true;
+  } catch (e) {
+    s.alcancavel = e.status > 0;
+    s.erro_chave_publica = e.status || 'sem resposta';
+  }
+  try {
+    const d = await sb.rpc('srv_diagnostico');
+    Object.assign(s, { chave_secreta_ok: true, schema_aplicado: true }, d);
+  } catch (e) {
+    if (e.status === 401 || e.status === 403) s.erro_chave_secreta = e.status;
+    else if (e.status === 404) s.chave_secreta_ok = true; // chave aceita, função ausente: migration não aplicada
+    else s.erro = e.status || 'sem resposta';
+  }
+  r.supabase = s;
+  r.pronto = !faltando.length && s.schema_aplicado && s.chave_publica_ok && (s.admins_ativos || 0) > 0;
+  return r;
+}

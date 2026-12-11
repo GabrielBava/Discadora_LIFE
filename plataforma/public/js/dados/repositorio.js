@@ -299,6 +299,13 @@ export function criarRepositorio(banco, { usuarioAtual }) {
     transbordo: {
       async listar() { return visiveis('transbordo', 'dono_id').sort((a, b) => b.criado_em - a.criado_em); },
       async criar(item) { exigir(dono(item.dono_id)); await banco.gravar('transbordo', item); return item; },
+      // enviar_transbordo(): "Enviar para mensagem" pelo SDR ou admin.
+      async enviarManual({ item, regra }) {
+        await repo.transbordo.criar(item);
+        await repo.leads.atualizar(item.lead_id, { status: 'transbordo', proxima_tentativa_em: null });
+        await repo.eventos.criar({ lead_id: item.lead_id, tipo: 'transbordo', descricao: `Enviado para mensagem: ${regra.texto}` });
+        return item;
+      },
       // tratar_transbordo()
       async tratar(id, acao) {
         const t = banco.obter('transbordo', id);

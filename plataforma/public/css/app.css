@@ -168,7 +168,7 @@ fieldset.grupo legend { padding: 0 6px; font-weight: 700; font-size: 13px; }
 .cartao > .cab .acoes { margin-left: auto; display: flex; gap: 6px; align-items: center; }
 .cartao > .corpo { padding: 14px 18px 18px; }
 .cartao.plano { box-shadow: none; }
-.grade { display: grid; gap: 20px; }
+.grade { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
 .grade.c2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .grade.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .grade.lado { grid-template-columns: minmax(0, 1fr) 360px; }

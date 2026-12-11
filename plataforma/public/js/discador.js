@@ -9,6 +9,12 @@
 // A preditiva é 1:1 (uma ligação por SDR, limite da Api4Com) com zero-wait:
 // a próxima discagem sai assim que o SDR tabula. O modo manual usa o mesmo
 // pop-up, a mesma tabulação e fica registrado separado (chamadas.modo).
+//
+// Modo servidor (produção, telefonia.servidor = true): o navegador não grava a
+// chamada nem o lead. Discar, desligar e tabular vão para /api/telefonia; o que
+// acontece na ligação (atendeu, desligou, tabulou) chega pela linha da chamada
+// no espelho (webhook da Api4Com -> banco -> Realtime). Se um aviso se perder,
+// a "vigia" pede ao servidor para conferir no GET /calls da Api4Com.
 
 import { TABULACAO } from './config.js';
 import { emissor, gerarCallRef, uuid, MIN } from './util.js';
@@ -33,13 +39,22 @@ export function criarDiscador({ repo, telefonia, limitador, usuario }) {
     aviso: null,              // mensagem de erro/alerta para a tela
   };
   let timerProximo = null;
+  let timerVigia = null;
+  let timerPausa = null;
   let ocupado = false;
   let curvaCache = { em: 0, valor: [] };
+  const servidor = Boolean(telefonia.servidor);
+  const pulados = new Map(); // leadId -> até quando (o servidor recusou: lead mudou)
 
   const emitir = () => eventos.emit('mudou', estadoPublico());
   const estadoPublico = () => ({ ...s, chamada: s.chamada ? { ...s.chamada, registro: { ...s.chamada.registro } } : null });
 
-  telefonia.aoAviso((aviso) => { processarAviso(aviso).catch((e) => console.error(e)); });
+  if (servidor) {
+    telefonia.aoChamada((linha) => { avancar(linha).catch((e) => console.error(e)); });
+    telefonia.aoRemovida((id) => chamadaDesfeita(id));
+  } else {
+    telefonia.aoAviso((aviso) => { processarAviso(aviso).catch((e) => console.error(e)); });
+  }
 
   function limparTimer() {
     clearTimeout(timerProximo);
@@ -86,8 +101,33 @@ export function criarDiscador({ repo, telefonia, limitador, usuario }) {
     s.pausaAgendada = null;
     s.aguardo = null;
     emitir();
-    await repo.pausas.pausar(motivo, automatica);
+    try {
+      await repo.pausas.pausar(motivo, automatica);
+      s.pausaNaoGravada = null;
+    } catch (erro) {
+      if (!servidor || erro.codigo !== 'rede') throw erro;
+      // Sem conexão: a pausa vale aqui e é gravada no servidor quando a rede voltar.
+      s.pausaNaoGravada = { motivo, automatica };
+      agendarRegravarPausa(10000);
+    }
     return 'pausado';
+  }
+
+  function agendarRegravarPausa(ms) {
+    clearTimeout(timerPausa);
+    timerPausa = setTimeout(regravarPausa, ms);
+  }
+
+  async function regravarPausa() {
+    const p = s.pausaNaoGravada;
+    if (!p || s.estado !== 'pausado') { s.pausaNaoGravada = null; return; }
+    try {
+      await repo.pausas.pausar(p.motivo, p.automatica);
+      s.pausaNaoGravada = null;
+    } catch (erro) {
+      if (erro.codigo === 'rede') agendarRegravarPausa(15000);
+      else s.pausaNaoGravada = null; // sessão encerrada etc.: a sessão avisa a tela
+    }
   }
 
   function cancelarPausaAgendada() {
@@ -115,7 +155,13 @@ export function criarDiscador({ repo, telefonia, limitador, usuario }) {
       repo.chamadas.listar({ desde: agora() - 24 * 60 * MIN }),
     ]);
     const ctx = contextoMotor({ agora: agora(), config, chamadas });
-    return { ...montarFila(leads, new Map(campanhas.map((c) => [c.id, c])), ctx), ctx };
+    const r = montarFila(leads, new Map(campanhas.map((c) => [c.id, c])), ctx);
+    if (pulados.size) {
+      const t = Date.now();
+      for (const [id, ate] of pulados) if (ate <= t) pulados.delete(id);
+      r.fila = r.fila.filter((l) => !pulados.has(l.id));
+    }
+    return { ...r, ctx };
   }
 
   async function proximo() {
@@ -169,6 +215,7 @@ export function criarDiscador({ repo, telefonia, limitador, usuario }) {
   async function discar(lead, modo) {
     const campanha = await repo.campanhas.obter(lead.campanha_id);
     if (s.chamada || s.estado === 'pausado' || (modo === 'preditiva' && s.modo !== 'preditiva')) return;
+    if (servidor) { await discarNoServidor(lead, modo, campanha); return; }
     const momento = agora();
     const registro = {
       id: uuid(),
@@ -307,9 +354,19 @@ export function criarDiscador({ repo, telefonia, limitador, usuario }) {
 
   async function desligar() {
     const ch = s.chamada;
-    if (!ch || ch.registro.encerrada_em || !ch.registro.api4com_id) return;
+    if (!ch || ch.registro.encerrada_em) return;
+    if (!ch.registro.api4com_id) {
+      if (servidor) throw new Error('A Api4Com ainda não confirmou esta ligação. Desligue pelo Webphone.');
+      return;
+    }
     if (!limitador.consumir('POST /calls/hangup').ok) throw new Error('Limite de desligamentos por minuto atingido.');
-    await telefonia.desligar(ch.registro.api4com_id);
+    if (!servidor) {
+      await telefonia.desligar(ch.registro.api4com_id);
+      return;
+    }
+    const r = await telefonia.desligar(ch.registro.id);
+    // O fim chega pelo webhook; se demorar, a vigia confere na Api4Com.
+    if (s.chamada === ch) agendarVigia(r?.ja_encerrada ? 2000 : 8000);
   }
 
   // "É caixa postal": desliga e já tabula como Não atendeu (caixa postal).
@@ -331,6 +388,7 @@ export function criarDiscador({ repo, telefonia, limitador, usuario }) {
       ch.tabulacaoPendente = dados;
       emitir();
       if (ch.registro.api4com_id) await desligar();
+      else if (servidor) agendarVigia(8000);
       return;
     }
     await finalizar(dados, 'sdr');
@@ -339,6 +397,7 @@ export function criarDiscador({ repo, telefonia, limitador, usuario }) {
   async function finalizar(dados, por) {
     const ch = s.chamada;
     if (!ch || ch.finalizando) return;
+    if (servidor) { await finalizarNoServidor(ch, dados, por); return; }
     ch.finalizando = true;
     const r = ch.registro;
     const momento = agora();
@@ -368,7 +427,10 @@ export function criarDiscador({ repo, telefonia, limitador, usuario }) {
 
     s.chamada = null;
     eventos.emit('tabulada', { registro: { ...r }, lead: leadNovo, transbordo, por });
+    await seguirDepoisDaTabulacao(ch);
+  }
 
+  async function seguirDepoisDaTabulacao(ch) {
     if (ch.recuperada) {
       // Ligação que ficou aberta de uma visita anterior: volta para a pausa.
       s.estado = 'pausado';
@@ -385,7 +447,8 @@ export function criarDiscador({ repo, telefonia, limitador, usuario }) {
     }
     if (s.estado === 'pausado') { emitir(); return; }
     s.estado = 'disponivel';
-    await repo.estado.definir({ estado: 'disponivel', chamada_id: null });
+    // No servidor a tabulação já deixou o operador disponível.
+    if (!servidor) await repo.estado.definir({ estado: 'disponivel', chamada_id: null });
     emitir();
     if (s.modo === 'preditiva') agendarProximo(paraReal((ch.campanha.pos_atendimento_seg || 0) * 1000));
   }
@@ -398,6 +461,7 @@ export function criarDiscador({ repo, telefonia, limitador, usuario }) {
   const pendentes = [];
 
   async function recuperarPendentes() {
+    if (servidor) return recuperarNoServidor();
     const minhas = await repo.chamadas.listar({ usuarioId: usuario.id, desde: agora() - 7 * 24 * 60 * MIN });
     const abertas = minhas.filter((c) => !c.tabulado_em).sort((a, b) => a.iniciada_em - b.iniciada_em);
     let fechadas = 0;
@@ -446,14 +510,290 @@ export function criarDiscador({ repo, telefonia, limitador, usuario }) {
         ? 'A conexão caiu. A ligação em andamento segue no PABX; a pausa automática entra assim que você tabular.'
         : 'A conexão caiu. Você foi pausado automaticamente.',
     };
-    await pausar('queda_conexao', true);
+    await pausar('queda_conexao', true).catch((e) => console.error(e));
   }
 
   async function encerrar() {
     limparTimer();
+    pararVigia();
+    clearTimeout(timerPausa);
     if (s.chamada?.registro.api4com_id && !s.chamada.registro.encerrada_em) {
-      await telefonia.desligar(s.chamada.registro.api4com_id).catch(() => {});
+      await telefonia.desligar(servidor ? s.chamada.registro.id : s.chamada.registro.api4com_id).catch(() => {});
     }
+  }
+
+  // ======================= Modo servidor (produção) =======================
+
+  // Campos que só andam para a frente (uma leitura antiga não apaga o que já chegou).
+  const MONOTONICOS = ['api4com_id', 'call_ref', 'atendida_em', 'encerrada_em', 'popup_aberto_em', 'tabulado_em', 'tabulacao', 'tabulado_por'];
+  function mesclar(registro, linha) {
+    for (const [k, v] of Object.entries(linha || {})) {
+      if (MONOTONICOS.includes(k) && (v === null || v === undefined) && registro[k] != null) continue;
+      registro[k] = v;
+    }
+  }
+
+  async function discarNoServidor(lead, modo, campanha) {
+    const momento = agora();
+    const registro = {
+      id: uuid(), call_ref: null, api4com_id: null, lead_id: lead.id, usuario_id: usuario.id, campanha_id: lead.campanha_id, modo,
+      turno: turnoDe(momento)?.codigo || null, tentativa_n: (lead.tentativas || 0) + 1, ramal: usuario.ramal, bina: usuario.bina,
+      telefone: lead.telefone, iniciada_em: momento, atendida_em: null, encerrada_em: null, duracao_seg: 0, retorno: null,
+      hangup_cause: null, caixa_postal: false, custo: 0, popup_aberto_em: modo === 'manual' ? momento : null, tabulacao: null,
+      tabulado_por: null, observacao: null, agendado_para: null, tabulado_em: null,
+    };
+    const leadDiscado = { ...lead, tentativas: registro.tentativa_n, status: lead.status === 'novo' ? 'em_tentativa' : lead.status, ultima_tentativa_em: momento };
+    const ch = { registro, lead: leadDiscado, campanha, popupAberto: modo === 'manual', tabulacaoPendente: null, caixaPostalDetectada: false, visto: {}, confirmada: false };
+    s.estado = 'discando';
+    s.chamada = ch;
+    emitir();
+    try {
+      const { chamada } = await telefonia.discar({ chamadaId: registro.id, leadId: lead.id, modo });
+      if (s.chamada !== ch) return;
+      ch.confirmada = true;
+      mesclar(ch.registro, chamada);
+      if (s.estado === 'discando') s.estado = 'chamando';
+      emitir();
+      if (!ch.registro.encerrada_em) agendarVigia(ch.registro.atendida_em ? 300000 : 45000);
+      await avancar(chamada);
+    } catch (erro) {
+      await falhaNoServidor(erro, ch, lead);
+    }
+  }
+
+  async function falhaNoServidor(erro, ch, lead) {
+    const acao = erro.acao || (erro.status === 0 ? 'rede' : 'pausar');
+    if (acao === 'aguardar_evento' || acao === 'rede') {
+      // Sem resposta (da Api4Com ou do servidor): a ligação pode ter saído. Nada de
+      // discar de novo; a vigia confere na Api4Com e segue quando souber.
+      if (s.chamada !== ch) return;
+      if (erro.chamada) { ch.confirmada = true; mesclar(ch.registro, erro.chamada); }
+      s.estado = 'chamando';
+      s.aviso = { tipo: 'erro', status: erro.status, texto: acao === 'rede' ? 'Sem conexão com o servidor. Conferindo se a ligação saiu…' : erro.message };
+      emitir();
+      agendarVigia(acao === 'rede' ? 5000 : 30000);
+      return;
+    }
+    // A ligação não saiu (o servidor já desfez a chamada e a tentativa).
+    if (s.chamada === ch) s.chamada = null;
+    pararVigia();
+    s.aviso = { tipo: 'erro', status: erro.api4com ?? erro.status, texto: erro.message };
+    s.estado = 'disponivel';
+    const seguir = (ms) => { emitir(); if (s.modo === 'preditiva') agendarProximo(ms); };
+    if (acao === 'aguardar') {
+      const seg = erro.resetSeg || 30;
+      limitador.bloquear('POST /calls', seg);
+      s.aguardo = { tipo: 'limite', texto: `Limite de ligações por minuto do ramal. Aguardando ${seg} s.`, ateReal: Date.now() + seg * 1000 };
+      seguir(seg * 1000 + 200);
+      return;
+    }
+    if (acao === 'repetir') { seguir(5000); return; }
+    if (acao === 'pular' || acao === 'pular_lead') {
+      // 422 (número inválido, já marcado no servidor) ou o lead mudou: segue para o próximo.
+      if (acao === 'pular_lead') { pulados.set(lead.id, Date.now() + 2 * MIN); s.aviso = null; }
+      await telefonia.recarregarLead(lead.id).catch(() => null);
+      seguir(300);
+      return;
+    }
+    if (acao === 'conferir') {
+      // Já há uma ligação aberta no servidor (outra aba ou aviso perdido).
+      emitir();
+      await recuperarNoServidor();
+      return;
+    }
+    if (acao === 'sessao' || acao === 'sair') {
+      emitir();
+      eventos.emit('conferir-sessao', {});
+      return;
+    }
+    if (erro.status === 401 || erro.api4com === 401 || erro.codigo === 'token') telefonia.invalidarToken();
+    await pausar('erro_telefonia', true).catch((e) => console.error(e));
+  }
+
+  // Uma mudança na linha da chamada (Realtime, conferência ou resposta do servidor).
+  async function avancar(linha) {
+    const ch = s.chamada;
+    if (!ch || !linha || ch.registro.id !== linha.id) return;
+    ch.confirmada = true;
+    mesclar(ch.registro, linha);
+    const r = ch.registro;
+    if (r.tabulado_em) {
+      // Tabulada no servidor: pelo sistema (sem atendimento) ou em outra aba.
+      if (!ch.finalizando && !ch.visto.tabulou) {
+        ch.visto.tabulou = true;
+        await concluirNoServidor(ch, { por: r.tabulado_por || 'sistema' });
+      }
+      return;
+    }
+    if (r.atendida_em && !ch.visto.atendeu) {
+      ch.visto.atendeu = true;
+      ch.popupAberto = true;
+      if (!r.encerrada_em) {
+        s.estado = 'em_ligacao';
+        s.aviso = null;
+        agendarVigia(300000);
+      }
+      emitir();
+      eventos.emit('atendeu', estadoPublico());
+    }
+    if (r.encerrada_em && !ch.visto.desligou) {
+      ch.visto.desligou = true;
+      if (r.caixa_postal && r.atendida_em) ch.caixaPostalDetectada = true;
+      if (ch.tabulacaoPendente) {
+        await finalizar(ch.tabulacaoPendente, 'sdr');
+        return;
+      }
+      if (!ch.popupAberto) {
+        // Sem atendimento: o servidor tabula sozinho e a tela segue quando a
+        // tabulação chegar (zero-wait). Se demorar, a vigia pede a conferência.
+        s.ultimas = [{ lead: ch.lead, retorno: r.retorno, momento: r.encerrada_em, custo: r.custo }, ...s.ultimas].slice(0, 6);
+        emitir();
+        agendarVigia(8000);
+        return;
+      }
+      s.estado = 'pos_atendimento';
+      pararVigia();
+      emitir();
+      return;
+    }
+    emitir();
+  }
+
+  async function finalizarNoServidor(ch, dados, por) {
+    ch.finalizando = true;
+    try {
+      const r = await telefonia.tabular({
+        chamadaId: ch.registro.id, tabulacao: dados.tabulacao, observacao: dados.observacao,
+        agendadoPara: dados.agendadoPara, caixaPostal: Boolean(ch.marcadaCaixaPostal),
+      });
+      mesclar(ch.registro, r.chamada);
+      ch.visto.tabulou = true;
+      await concluirNoServidor(ch, { lead: r.lead, transbordo: r.transbordo, por: r.ja_tabulada ? (ch.registro.tabulado_por || por) : por });
+    } catch (erro) {
+      ch.finalizando = false;
+      if (erro.codigo === 'em_andamento') {
+        // O servidor ainda não recebeu o fim: espera o aviso (ou a conferência).
+        ch.tabulacaoPendente = dados;
+        ch.visto.desligou = false;
+        emitir();
+        agendarVigia(8000);
+        return;
+      }
+      throw erro;
+    }
+  }
+
+  async function concluirNoServidor(ch, { lead = null, transbordo = null, por }) {
+    if (s.chamada !== ch || ch.concluida) return;
+    ch.concluida = true;
+    pararVigia();
+    s.chamada = null;
+    const leadNovo = lead || (await telefonia.recarregarLead(ch.lead.id).catch(() => null)) || ch.lead;
+    const item = transbordo || telefonia.transbordoPendente(ch.lead.id, ch.registro.encerrada_em);
+    eventos.emit('tabulada', { registro: { ...ch.registro }, lead: leadNovo, transbordo: item, por });
+    await seguirDepoisDaTabulacao(ch);
+  }
+
+  // A chamada sumiu do banco: a ligação não chegou a sair (o servidor desfez).
+  function chamadaDesfeita(id) {
+    const ch = s.chamada;
+    if (!ch || ch.registro.id !== id || s.estado === 'discando' || ch.registro.atendida_em) return;
+    encerrarSemLigacao(ch);
+  }
+
+  function encerrarSemLigacao(ch) {
+    if (s.chamada !== ch) return;
+    pararVigia();
+    s.chamada = null;
+    s.aviso = { tipo: 'erro', texto: 'A ligação não chegou a sair. A tentativa não foi contada.' };
+    if (s.estado !== 'pausado') s.estado = 'disponivel';
+    emitir();
+    if (s.estado === 'disponivel' && s.modo === 'preditiva') agendarProximo(2000);
+  }
+
+  // ---------- Vigia: aviso perdido ou atrasado ----------
+
+  function agendarVigia(ms) {
+    const ch = s.chamada;
+    if (!ch) return;
+    clearTimeout(timerVigia);
+    ch.vigiaMs = ms;
+    timerVigia = setTimeout(() => { vigiar(ch).catch((e) => console.error(e)); }, ms);
+  }
+
+  function pararVigia() {
+    clearTimeout(timerVigia);
+    timerVigia = null;
+  }
+
+  async function vigiar(ch) {
+    if (s.chamada !== ch) return;
+    let r = null;
+    try {
+      r = await telefonia.conferir();
+    } catch (e) {
+      console.warn('[discador] conferência falhou:', e.message);
+    }
+    if (s.chamada !== ch) return;
+    if (r) {
+      if ((r.desfeitas || []).includes(ch.registro.id) || (!ch.confirmada && !telefonia.chamada(ch.registro.id))) {
+        encerrarSemLigacao(ch);
+        return;
+      }
+      const linha = telefonia.chamada(ch.registro.id);
+      if (linha) await avancar(linha);
+    }
+    if (s.chamada !== ch) return;
+    if (s.estado === 'pos_atendimento' && !ch.tabulacaoPendente) return; // esperando o SDR
+    agendarVigia(Math.min((ch.vigiaMs || 8000) * 2, 300000));
+  }
+
+  // ---------- Volta à página: ligações abertas ou sem tabulação ----------
+
+  async function recuperarNoServidor() {
+    let r = null;
+    try {
+      r = await telefonia.conferir();
+    } catch (e) {
+      console.warn('[discador] conferência falhou:', e.message);
+    }
+    const minhas = (await repo.chamadas.listar({ usuarioId: usuario.id, desde: agora() - 7 * 24 * 60 * MIN }))
+      .filter((c) => !c.tabulado_em)
+      .sort((a, b) => a.iniciada_em - b.iniciada_em);
+    const montar = async (c) => {
+      const [campanha, lead] = await Promise.all([repo.campanhas.obter(c.campanha_id), repo.leads.obter(c.lead_id)]);
+      if (!campanha || !lead) return null;
+      return {
+        registro: { ...c }, lead, campanha, popupAberto: Boolean(c.atendida_em || c.popup_aberto_em), tabulacaoPendente: null,
+        caixaPostalDetectada: Boolean(c.caixa_postal && c.atendida_em), recuperada: true, confirmada: true,
+        visto: { atendeu: Boolean(c.atendida_em), desligou: Boolean(c.encerrada_em) },
+      };
+    };
+    const aberta = minhas.filter((c) => !c.encerrada_em).pop();
+    if (aberta && !s.chamada) {
+      // A ligação ainda está em andamento (a página foi recarregada no meio dela).
+      const ch = await montar(aberta);
+      if (ch) {
+        s.chamada = ch;
+        s.estado = aberta.atendida_em ? 'em_ligacao' : 'chamando';
+        emitir();
+        agendarVigia(aberta.atendida_em ? 60000 : 15000);
+      }
+    }
+    let paraTabular = 0;
+    for (const c of minhas.filter((x) => x.encerrada_em && (x.atendida_em || x.popup_aberto_em))) {
+      if (pendentes.some((p) => p.registro.id === c.id)) continue;
+      const ch = await montar(c);
+      if (ch) { pendentes.push(ch); paraTabular++; }
+    }
+    if (!s.chamada) await abrirProximaPendente();
+    return { fechadas: r?.tabuladas || 0, paraTabular };
+  }
+
+  // Conexão de volta: grava a pausa que ficou pendente e confere a ligação.
+  function aoReconectar() {
+    if (s.pausaNaoGravada) agendarRegravarPausa(500);
+    if (servidor && s.chamada && !(s.estado === 'pos_atendimento' && !s.chamada.tabulacaoPendente)) agendarVigia(1500);
   }
 
   return {
@@ -470,6 +810,7 @@ export function criarDiscador({ repo, telefonia, limitador, usuario }) {
     marcarCaixaPostal,
     quedaDeConexao,
     recuperarPendentes,
+    aoReconectar,
     encerrar,
     // Algo mudou fora do discador (base nova, relógio, lead devolvido): procura de novo já.
     reavaliar() {

@@ -1,8 +1,10 @@
 // Sessão única por usuário, heartbeat e pausa automática.
 // - Login novo (outra aba/dispositivo) encerra a sessão anterior, que é avisada.
 // - Heartbeat a cada 15 s; sessão sem sinal por 45 s é encerrada ("pg_cron").
-// - Aba fechada: a sessão termina como "aba_fechada" (no Marco 2 via sendBeacon).
+// - Aba fechada: a sessão termina como "aba_fechada" (produção: pedido "keepalive"
+//   ao Supabase; simulação: marca no localStorage processada na próxima abertura).
 // - Conexão caiu: o discador pausa sozinho (pausa automática "queda de conexão").
+// - O ritmo do heartbeat vem de um worker (abas escondidas não perdem o sinal).
 
 import { HEARTBEAT } from '../config.js';
 import { emissor, uuid } from '../util.js';
@@ -44,13 +46,34 @@ export function criarSessao({ repo, usuario }) {
   const canal = 'BroadcastChannel' in window ? new BroadcastChannel('dpl-sessao') : null;
   let sessao = null;
   let timer = null;
+  let pulso = null;
   let ativa = false;
   let emPlay = () => false;
+
+  function iniciarRitmo() {
+    const ms = HEARTBEAT.intervaloSeg * 1000;
+    try {
+      pulso = new Worker(new URL('./pulso.js', import.meta.url));
+      pulso.onmessage = () => batida();
+      pulso.onerror = () => { pararRitmo(); timer = setInterval(batida, ms); };
+      pulso.postMessage({ intervaloMs: ms });
+    } catch {
+      pulso = null;
+      timer = setInterval(batida, ms);
+    }
+  }
+
+  function pararRitmo() {
+    clearInterval(timer);
+    timer = null;
+    if (pulso) { pulso.terminate(); pulso = null; }
+  }
 
   function encerradaPorOutra(motivo) {
     if (!ativa) return;
     ativa = false;
-    clearInterval(timer);
+    pararRitmo();
+    tirarOuvintes();
     eventos.emit('encerrada', { motivo });
   }
 
@@ -78,8 +101,12 @@ export function criarSessao({ repo, usuario }) {
 
   function aoSairDaPagina() {
     if (!ativa || !sessao) return;
+    if (repo.sessoes.encerrarAoSair) {
+      repo.sessoes.encerrarAoSair(sessao.id);
+      return;
+    }
     // IndexedDB não garante gravação no fechamento: deixa uma marca síncrona
-    // que a próxima abertura processa (no Marco 2: navigator.sendBeacon).
+    // que a próxima abertura processa.
     let marcas = [];
     try { marcas = JSON.parse(localStorage.getItem(MARCAS) || '[]'); } catch { /* ignora */ }
     marcas.push({ sessaoId: sessao.id, usuarioId: usuario.id, momento: agora(), emPlay: emPlay() });
@@ -88,6 +115,15 @@ export function criarSessao({ repo, usuario }) {
 
   function aoFicarOffline() { eventos.emit('queda', {}); }
   function aoVoltarOnline() { eventos.emit('reconexao', {}); batida(); }
+  // A aba voltou a aparecer: manda o sinal na hora (e descobre se a sessão caiu).
+  function aoMudarVisibilidade() { if (document.visibilityState === 'visible') batida(); }
+
+  function tirarOuvintes() {
+    window.removeEventListener('pagehide', aoSairDaPagina);
+    window.removeEventListener('offline', aoFicarOffline);
+    window.removeEventListener('online', aoVoltarOnline);
+    document.removeEventListener('visibilitychange', aoMudarVisibilidade);
+  }
 
   return {
     aba,
@@ -99,37 +135,34 @@ export function criarSessao({ repo, usuario }) {
       sessao = await repo.sessoes.iniciar(aba);
       ativa = true;
       canal?.postMessage({ tipo: 'sessao-iniciada', usuarioId: usuario.id, sessaoId: sessao.id });
-      timer = setInterval(batida, HEARTBEAT.intervaloSeg * 1000);
+      iniciarRitmo();
       window.addEventListener('pagehide', aoSairDaPagina);
       window.addEventListener('offline', aoFicarOffline);
       window.addEventListener('online', aoVoltarOnline);
+      document.addEventListener('visibilitychange', aoMudarVisibilidade);
       return sessao;
     },
 
-    // Sair: encerra a sessão no "servidor".
+    // Sair: encerra a sessão no servidor.
     async encerrar(motivo = 'logout') {
       ativa = false;
-      clearInterval(timer);
-      window.removeEventListener('pagehide', aoSairDaPagina);
-      window.removeEventListener('offline', aoFicarOffline);
-      window.removeEventListener('online', aoVoltarOnline);
+      pararRitmo();
+      tirarOuvintes();
       if (sessao) await repo.sessoes.encerrar(sessao.id, motivo).catch(() => {});
     },
 
     // Para de ouvir sem mexer no servidor (a sessão já foi encerrada por outra aba).
     desligar() {
       ativa = false;
-      clearInterval(timer);
-      window.removeEventListener('pagehide', aoSairDaPagina);
-      window.removeEventListener('offline', aoFicarOffline);
-      window.removeEventListener('online', aoVoltarOnline);
+      pararRitmo();
+      tirarOuvintes();
     },
 
     conferir,
 
     // Gaveta de simulação.
     simularQueda() { aoFicarOffline(); },
-    simularHeartbeatParado() { batendo = false; clearInterval(timer); },
+    simularHeartbeatParado() { batendo = false; pararRitmo(); },
     heartbeatParado: () => !batendo,
   };
 }

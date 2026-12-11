@@ -1,0 +1,6 @@
+{
+  "name": "discadora-life-plataforma",
+  "private": true,
+  "description": "Discadora Life · Preditiva & Manual (site estático + rotas /api da Vercel, sem dependências)",
+  "type": "module"
+}

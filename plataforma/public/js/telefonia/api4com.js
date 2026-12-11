@@ -35,11 +35,14 @@ export function retornoDaCausa(causa, { atendida = false, duracao = 0 } = {}) {
   }
 }
 
-// "2026-10-23 14:02:11" (horário da conta) -> ms
+// "2026-10-23 14:02:11" (horário da conta, sem fuso) -> ms no horário local.
+// Com fuso explícito ("...Z", "-03:00"), vale o fuso informado.
 export function lerDataApi(texto) {
   if (!texto) return null;
-  const m = String(texto).match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/);
-  if (!m) return Date.parse(texto) || null;
+  const t = String(texto).trim();
+  if (/(Z|[+-]\d{2}:?\d{2})$/i.test(t)) return Date.parse(t) || null;
+  const m = t.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/);
+  if (!m) return Date.parse(t) || null;
   return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime();
 }
 
@@ -95,29 +98,5 @@ export class ErroTelefonia extends Error {
   }
 }
 
-// ----------------------------------------------------------------------------
-// Marco 3: cliente das rotas /api (Vercel). Mesmo formato do simulador.
-// O navegador manda o JWT do Supabase; o backend usa o token Api4Com do usuário.
-// ----------------------------------------------------------------------------
-export function criarClienteApi({ base = '/api', obterJwt }) {
-  async function chamar(caminho, { metodo = 'GET', corpo } = {}) {
-    const resposta = await fetch(base + caminho, {
-      method: metodo,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await obterJwt()}` },
-      body: corpo ? JSON.stringify(corpo) : undefined,
-      cache: 'no-store',
-    });
-    const dados = await resposta.json().catch(() => ({}));
-    if (!resposta.ok) {
-      throw new ErroTelefonia(resposta.status, dados.erro, { resetSeg: Number(resposta.headers.get('RateLimit-Reset')) || null });
-    }
-    return dados;
-  }
-  return {
-    saude: () => chamar('/saude'),
-    credenciaisWebphone: () => chamar('/webphone/credenciais'),
-    discar: ({ leadId, modo, callRef }) => chamar('/discar', { metodo: 'POST', corpo: { leadId, modo, callRef } }),
-    desligar: (chamadaId) => chamar('/desligar', { metodo: 'POST', corpo: { chamadaId } }),
-    tabular: (dados) => chamar('/chamadas/tabular', { metodo: 'POST', corpo: dados }),
-  };
-}
+// O cliente das rotas /api do modo produção fica em dados/nuvem.js (criarClienteApi)
+// e telefonia/servidor.js.

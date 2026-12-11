@@ -119,7 +119,7 @@ select public.srv_diagnostico();
 Esperado (os números de usuários aparecem depois do passo 1.6):
 
 ```json
-{"pg_cron": true, "job_manutencao": true, "realtime_tabelas": 10, "campanhas": 1,
+{"pg_cron": true, "job_manutencao": true, "realtime_tabelas": 12, "campanhas": 1,
  "permissoes_backend": true, "permissoes_navegador": true, ...}
 ```
 
@@ -310,7 +310,7 @@ Essa página mostra só sim/não e contagens, nada secreto. O esperado:
   "webhook": "https://SEU-ENDERECO.vercel.app/api/webhook",
   "supabase": {
     "alcancavel": true, "chave_publica_ok": true, "chave_secreta_ok": true,
-    "schema_aplicado": true, "admins_ativos": 1, "realtime_tabelas": 10,
+    "schema_aplicado": true, "admins_ativos": 1, "realtime_tabelas": 12,
     "pg_cron": true, "job_manutencao": true, "campanhas": 1,
     "leitura_backend_ok": true, "permissoes_backend": true,
     "permissoes_navegador": true, "problemas": [],
@@ -659,7 +659,7 @@ ligue para o seu celular. Não use número de cliente no teste.
 | Ligação conecta, mas sem áudio | fone/microfone errado no sistema | troque o dispositivo padrão no Windows/Mac e clique em **Verificar posto** |
 | Erro **429** | muitas ligações por minuto no mesmo usuário Api4Com | a Discadora espera sozinha. Se repetir, veja se o mesmo usuário está em uso na extensão v1.9 |
 | Atendeu, mas o pop-up demora ou a ligação não fecha | o webhook não chega | confira `APP_URL` e o campo `webhook` do diagnóstico, e a proteção em **Standard** (2.5). Depois, admin → **Token** → salve de novo, o que refaz o webhook. Os erros aparecem em **Vercel → Logs**, filtrando por `/api/webhook` |
-| Pílula "Atualizando a cada 15 s" | Realtime indisponível | em **Database → Publications → supabase_realtime**, devem aparecer 10 tabelas. Em **Realtime → Settings**, deixe *Allow public access* ligado. Enquanto isso, a Discadora segue funcionando com atualização a cada 15 s |
+| Pílula "Atualizando a cada 15 s" | Realtime indisponível | em **Database → Publications → supabase_realtime**, devem aparecer 12 tabelas (10 antes da 0004). Em **Realtime → Settings**, deixe *Allow public access* ligado. Enquanto isso, a Discadora segue funcionando com atualização a cada 15 s |
 | Sessões "online" de quem já saiu | sem Cron e sem ninguém online | ligue o Cron (passo 1.4) |
 
 ---

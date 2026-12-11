@@ -13,6 +13,7 @@ function derivar(segredo) {
       segredo,
       cifra: scryptSync(segredo, 'discadora-life:token-api4com', 32),
       assinatura: scryptSync(segredo, 'discadora-life:webhook', 32),
+      agenda: scryptSync(segredo, 'discadora-life:agenda-dashy', 32),
     };
   }
   return cache;
@@ -41,4 +42,15 @@ export function conferirAssinatura(usuarioId, recebida, segredo) {
   const esperada = Buffer.from(assinaturaWebhook(usuarioId, segredo));
   const dada = Buffer.from(String(recebida || ''));
   return esperada.length === dada.length && timingSafeEqual(esperada, dada);
+}
+
+// Assinatura do agendador do banco (pg_cron + pg_net) ao chamar /api/dashy.
+export function segredoAgendaDashy(segredo) {
+  return createHmac('sha256', derivar(segredo).agenda).update('agenda-dashy').digest('base64url');
+}
+
+export function conferirSegredoAgenda(recebido, segredo) {
+  const esperado = Buffer.from(segredoAgendaDashy(segredo));
+  const dado = Buffer.from(String(recebido || ''));
+  return esperado.length === dado.length && timingSafeEqual(esperado, dado);
 }

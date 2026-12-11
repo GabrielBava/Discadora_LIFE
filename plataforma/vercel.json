@@ -7,6 +7,7 @@
   "regions": ["gru1"],
   "functions": {
     "api/telefonia.js": { "maxDuration": 60 },
+    "api/dashy.js": { "maxDuration": 60 },
     "api/usuarios.js": { "maxDuration": 30 },
     "api/webhook.js": { "maxDuration": 30 },
     "api/config.js": { "maxDuration": 15 }

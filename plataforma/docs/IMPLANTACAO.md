@@ -10,9 +10,10 @@ anterior.
 | [2. Site e rotas /api](#2-vercel-site-e-rotas-api) | Vercel | 15 min |
 | [3. Usuários](#3-primeiro-acesso-e-cadastro-dos-usuários) | na própria Discadora | 5 min por pessoa |
 | [4. Token e Webphone de cada SDR](#4-api4com-token-e-webphone-de-cada-sdr) | Api4Com + Chrome | 5 min por pessoa |
-| [5. Teste de ponta a ponta](#5-teste-de-ponta-a-ponta-checklist) | na Discadora | 20 min |
+| [5. Dashy CRM (Integrações)](#5-dashy-crm-integrações) | Supabase + na Discadora | 5 min + 2 min por pessoa |
+| [6. Teste de ponta a ponta](#6-teste-de-ponta-a-ponta-checklist) | na Discadora | 20 min |
 
-Se algo der errado, veja os [problemas comuns](#6-problemas-comuns).
+Se algo der errado, veja os [problemas comuns](#7-problemas-comuns).
 
 **Tenha em mãos:**
 
@@ -101,6 +102,11 @@ A migration cria:
 >   passa todos para o **webphone da Discadora** (seção 4.3).
 >
 > As duas podem rodar mais de uma vez.
+
+**Depois, em todos os projetos (novos ou antigos):** rode do mesmo jeito a
+[`0004_integracao_dashy.sql`](https://github.com/GabrielBava/Discadora_LIFE/blob/claude/bold-dijkstra-0jqdvn/plataforma/supabase/migrations/0004_integracao_dashy.sql).
+Ela cria o módulo **Integrações → Dashy** (seção 5) e pode rodar mais de uma
+vez.
 
 ### 1.4 Conferir
 
@@ -307,10 +313,14 @@ Essa página mostra só sim/não e contagens, nada secreto. O esperado:
     "schema_aplicado": true, "admins_ativos": 1, "realtime_tabelas": 10,
     "pg_cron": true, "job_manutencao": true, "campanhas": 1,
     "leitura_backend_ok": true, "permissoes_backend": true,
-    "permissoes_navegador": true, "problemas": []
+    "permissoes_navegador": true, "problemas": [],
+    "dashy": {"pg_net": true, "job_dashy": true, "agenda_pronta": true, "conexoes": 0, "fila": 0}
   }
 }
 ```
+
+O bloco `dashy` não impede o uso da Discadora. `agenda_pronta` fica `true`
+depois da primeira conexão de alguém ao Dashy (seção 5).
 
 | Se aparecer | Causa | O que fazer |
 |---|---|---|
@@ -322,6 +332,7 @@ Essa página mostra só sim/não e contagens, nada secreto. O esperado:
 | `admins_ativos: 0` | falta o primeiro admin | passo 1.6 |
 | `pg_cron: false` | Cron desligado | passo 1.4 (opcional, mas recomendado) |
 | `webhook: null` | sem `APP_URL` e sem endereço de produção | cadastre `APP_URL` e faça o Redeploy |
+| `dashy.aviso` | a 0004 não foi aplicada, ou faltam `pg_net`/`pg_cron` | seção 5.1 |
 
 ### 2.7 Abrir a Discadora
 
@@ -486,7 +497,114 @@ Api4Com: os limites e o ramal são os mesmos.
 
 ---
 
-## 5. Teste de ponta a ponta (checklist)
+## 5. Dashy CRM (Integrações)
+
+O menu **Integrações** aparece para todos os usuários. Por enquanto ele tem só
+o **Dashy CRM**. Cada pessoa conecta o **próprio** Dashy com o e-mail e a
+senha dela. A Discadora passa a:
+
+- **ler** os leads que essa pessoa enxerga no Dashy, só para consulta (aba
+  **Painel**). Nada é alterado no Dashy por essa tela;
+- **registrar** no lead do Dashy cada tabulação feita na Discadora (manual ou
+  preditiva), como uma atividade de **ligação** e a **próxima ação**
+  (tarefa), igual à extensão v1.9.
+
+> **Atenção:** o Dashy não tem API pública. A integração usa a mesma API
+> interna que o site do Dashy usa. Se o Dashy mudar essa API, a leitura ou o
+> envio podem parar. Quando isso acontece, o erro aparece no log e na aba
+> **Esteira**, e nada se perde: os registros ficam na fila até voltar.
+
+### 5.1 Preparar o banco (uma vez)
+
+1. Rode a `0004_integracao_dashy.sql` no **SQL Editor** (aviso no passo 1.3).
+2. Ligue as extensões **pg_cron** e **pg_net** (**Database → Extensions**).
+   A migration já tenta ligá-las sozinha. Se precisou ligar à mão, rode a
+   0004 de novo.
+3. Confira:
+
+   ```sql
+   select public.srv_dashy_diagnostico();
+   ```
+
+   Esperado: `"pg_net": true, "job_dashy": true`. `agenda_pronta` vira
+   `true` depois da primeira conexão de alguém ao Dashy.
+
+Não há variável nova na Vercel: o endereço e a chave pública do Dashy são
+descobertos sozinhos no site do Dashy. Só se essa descoberta falhar, cadastre
+na Vercel `DASHY_SUPABASE_URL` e `DASHY_SUPABASE_KEY` (a chave **pública**
+que o próprio site do Dashy usa) e faça o Redeploy.
+
+### 5.2 Cada pessoa conecta o próprio Dashy
+
+1. Menu **Integrações** → cartão do Dashy → **Conectar com e-mail e senha do
+   Dashy**.
+2. Informe o e-mail e a senha do Dashy. Deixe **Reconectar sozinho** marcado
+   para a Discadora entrar de novo quando a sessão do Dashy vencer.
+3. Ao conectar, a primeira leitura começa sozinha. Acompanhe em **Dashy →
+   Conexão & leituras**.
+
+A senha só é guardada com **Reconectar sozinho** marcado, e mesmo assim
+**cifrada** no servidor (AES-256-GCM), como o token da Api4Com. Ela nunca
+volta para o navegador. Sem essa opção, a pessoa precisa conectar de novo
+quando a sessão do Dashy terminar. **Trocar conta** e **Desconectar** ficam
+na mesma tela. Desconectar apaga a sessão, a senha e a cópia dos leads.
+
+### 5.3 O que roda sozinho
+
+| Quando | O quê |
+|---|---|
+| a cada 3 h, das 07h às 22h | **leitura** do Dashy de quem está conectado, com ou sem a Discadora aberta |
+| das 20h às 22h | **envio da fila**: cada tabulação vira atividade + tarefa no lead do Dashy, uma por vez, no Dashy da própria pessoa |
+| a qualquer hora | **Forçar envio** (um registro) ou **Enviar a minha fila agora**, na aba **Esteira** |
+| sem leitura há mais de 6 h | o **sino** no topo acende (vermelho se o Dashy pedir para conectar de novo) |
+
+O agendador é o próprio banco: o `pg_cron` chama `/api/dashy` a cada 3
+minutos, com uma assinatura derivada da `CHAVE_CRIPTOGRAFIA`. Nada fica
+exposto no navegador.
+
+### 5.4 As abas do módulo Dashy
+
+- **Conexão & leituras:** situação da conexão, última leitura e o **log** de
+  cada conexão, leitura e envio (guardado por 90 dias).
+- **Painel (pipeline):** os leads lidos do Dashy, somente leitura. Filtros por
+  nome, telefone, etapa, origem e valor. Ordena por tentativas de contato,
+  última ligação e última tabulação (contadas a partir das ligações da
+  Discadora).
+- **Registros:** as 100 últimas tabulações. O admin extrai um relatório em
+  CSV por período, de uma pessoa ou da equipe toda. O SDR só visualiza.
+- **Esteira:** a fila de envio ao Dashy, com a situação de cada registro:
+  - **Aguardando:** ainda não foi enviado;
+  - **Importado:** a atividade entrou no Dashy, mas a conferência ainda não
+    a encontrou;
+  - **OK:** atividade e tarefa conferidas no Dashy;
+  - **Erro:** o motivo aparece na linha. Por exemplo: telefone que não existe
+    em nenhum lead do Dashy dessa pessoa, ou atividade registrada com a
+    tarefa recusada pelo Dashy.
+
+  O envio automático tenta cada erro até 3 vezes. Depois disso, use **Forçar
+  envio** na linha. Reenviar não duplica: cada registro tem um identificador
+  fixo no Dashy.
+
+O admin escolhe a pessoa no seletor do topo do módulo, ou **Equipe toda**
+para ver a conexão de todos.
+
+Só entram na fila as tabulações feitas **depois** da 0004. As anteriores não
+são enviadas.
+
+### 5.5 Problemas comuns do Dashy
+
+| Sintoma | Causa provável | Solução |
+|---|---|---|
+| "E-mail ou senha do Dashy incorretos" | login errado | confira entrando no próprio site do Dashy |
+| Sino vermelho / "A senha do Dashy mudou" | a senha mudou ou a sessão foi encerrada no Dashy | **Integrações → Conectar** de novo |
+| Sino amarelo | sem leitura há mais de 6 h | **Dashy → Atualizar leitura**. Se repetir, veja o log e o `srv_dashy_diagnostico()` |
+| Registro com erro "Nenhum lead com o telefone…" | o telefone tabulado não está em nenhum lead do Dashy dessa pessoa | ajuste o telefone no Dashy, **Atualizar leitura** e **Forçar envio** |
+| Nada é enviado às 20h | `pg_net` ou `job_dashy` falso, ou `agenda_pronta` falso | passo 5.1. `agenda_pronta` exige `APP_URL` com `https://` |
+| Log com "Invalid API key" ou erro do Dashy | o Dashy mudou a API interna | o sistema tenta redescobrir sozinho. Se persistir, veja o aviso no início desta seção |
+
+---
+
+## 6. Teste de ponta a ponta (checklist)
 
 Faça com você mesmo como SDR de teste: cadastre-se com um segundo e-mail e
 ligue para o seu celular. Não use número de cliente no teste.
@@ -514,10 +632,14 @@ ligue para o seu celular. Não use número de cliente no teste.
 - [ ] **Sessão única:** abra o SDR em outra aba. A primeira aba é desconectada.
 - [ ] **Bloquear** o SDR de teste: a tela dele mostra "Seu acesso foi
       desativado". Depois, **Reativar**.
+- [ ] **Dashy:** em **Integrações**, conecte o seu Dashy. A leitura termina e
+      o **Painel** mostra os seus leads. As tabulações do teste aparecem em
+      **Registros** e na **Esteira** como *Aguardando*. Num lead de teste,
+      use **Forçar envio** e confira a atividade e a tarefa no Dashy.
 
 ---
 
-## 6. Problemas comuns
+## 7. Problemas comuns
 
 | Sintoma | Causa provável | Solução |
 |---|---|---|
@@ -542,7 +664,7 @@ ligue para o seu celular. Não use número de cliente no teste.
 
 ---
 
-## 7. Segurança: o que já está garantido e o que é com você
+## 8. Segurança: o que já está garantido e o que é com você
 
 **Já garantido pela plataforma:**
 
@@ -557,6 +679,10 @@ ligue para o seu celular. Não use número de cliente no teste.
 - **Sessão:** uma por pessoa. Uma aba nova desconecta a anterior.
 - **Navegador:** CSP restrita, sem scripts de terceiros. O site não pode ser
   embutido em outro e não aparece em buscadores.
+- **Dashy:** a sessão de cada pessoa (e a senha, só com *Reconectar
+  sozinho*) fica cifrada no servidor e nunca volta ao navegador. Cada envio
+  usa o Dashy da própria pessoa. O SDR vê só os próprios leads, registros e
+  log do Dashy.
 
 **Com você:**
 
@@ -573,12 +699,13 @@ ligue para o seu celular. Não use número de cliente no teste.
 
 ---
 
-## 8. Atualizações futuras
+## 9. Atualizações futuras
 
 - **Código:** um push na branch de produção publica a versão nova sozinho.
 - **Banco:** quando houver mudanças, elas virão em arquivos novos
-  (`0002_...sql`, `0003_...sql`). Aplique pelo **SQL Editor**, como no passo
-  1.3, na ordem dos números. **Não** rode de novo a `0001`.
+  (`0002_...sql`, `0003_...sql`, `0004_...sql`…). Aplique pelo **SQL
+  Editor**, como no passo 1.3, na ordem dos números. **Não** rode de novo a
+  `0001`.
 
 ## Anexo: comandos SQL úteis
 
@@ -593,4 +720,14 @@ select p.nome, s.iniciada_em, s.ultimo_heartbeat
 
 -- Diagnóstico da implantação
 select public.srv_diagnostico();
+
+-- Dashy: conexões e última leitura
+select p.nome, c.status, c.ultima_leitura_em, c.ultima_leitura_status, c.leads_lidos, c.ultimo_erro
+  from public.dashy_conexoes c join public.perfis p on p.id = c.usuario_id order by p.nome;
+
+-- Dashy: fila de envio por situação
+select status, count(*) from public.dashy_registros group by status;
+
+-- Dashy: agendador
+select public.srv_dashy_diagnostico();
 ```

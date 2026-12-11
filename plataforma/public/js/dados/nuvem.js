@@ -116,5 +116,6 @@ export function criarClienteApi({ obterJwt, base = 'api' }) {
   return {
     telefonia: (corpo) => chamar('telefonia', corpo),
     usuarios: (corpo) => chamar('usuarios', corpo),
+    dashy: (corpo) => chamar('dashy', corpo),
   };
 }

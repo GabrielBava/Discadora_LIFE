@@ -1,7 +1,7 @@
 # Discadora Life · Preditiva & Manual: plano técnico
 
 Plano curto do projeto: o que é, como as peças se encaixam, o schema do banco e a
-ordem de entrega. Os Marcos 1, 2 e 3 estão prontos:
+ordem de entrega. Os Marcos 1, 2 e 3 e a integração com o Dashy estão prontos:
 
 - o site está em `plataforma/public/` e as rotas da Vercel em `plataforma/api/`;
 - com as variáveis do Supabase, a plataforma roda em modo produção;
@@ -72,6 +72,7 @@ plataforma/
 ├── supabase/migrations/0001_schema.sql schema, RLS, RPCs, Realtime, pg_cron e dados de referência
 ├── supabase/migrations/0002_permissoes_backend.sql permissões do backend nas tabelas (atualização)
 ├── supabase/migrations/0003_webphone_embutido.sql  webphone da Discadora como padrão (atualização)
+├── supabase/migrations/0004_integracao_dashy.sql   Integrações → Dashy: conexão, leituras, registros, fila e agendador
 ├── vercel.json                         site estático + rotas /api + cabeçalhos de segurança (região gru1)
 ├── package.json                        "type": "module", sem dependências
 ├── api/                                Vercel Functions (Node 22)
@@ -300,6 +301,7 @@ falso.
 | **1. MVP visual com simulação** (entregue) | SPA completa com dados e Api4Com simulados; papéis Admin/SDR; Play/Pausa; pop-up; tabulação; esteira; custo e CAC; transbordo; dashboard D/S/M; saúde de bina; fechamento | navegação completa sem erros; regras do motor e do stop-loss testadas |
 | **2. Supabase, Auth e RLS** (entregue) | aplicar a migration; repositório remoto (Supabase) com espelho em memória e Realtime; cadastro pelo admin com senha provisória; RPCs de sessão e pausa; pg_cron do heartbeat; importação pela RPC `importar_base` | SDR só vê os próprios dados; perfil inativo é bloqueado; sessão única funcionando entre dispositivos |
 | **3. Api4Com e Webphone** (entregue, com o webphone da Discadora) | rotas `/api` (saúde, discar, desligar, tabular, conferir, token, webhook, webphone); token cifrado; webhook assinado por usuário; áudio pelo webphone da Discadora (JsSIP) ou pela extensão Webphone Api4Com; Realtime do webhook | ligação real ponta a ponta; 401/424/429 tratados; nenhum segredo no navegador |
+| **Integração Dashy** (entregue) | menu Integrações; conexão por usuário (e-mail e senha do Dashy, sessão cifrada); leitura do pipeline para `dashy_leads` (somente leitura, a cada 3 h); log `dashy_eventos`; fila `dashy_registros` alimentada por gatilho em toda tabulação; envio das 20h às 22h (pg_cron + pg_net → `/api/dashy`) ou forçado; relatório CSV do admin | tabulação vira atividade de ligação + próxima ação no lead do Dashy, sem duplicar; erros apontados na esteira |
 | **4. Motor, custos e analytics** | `reservar_proximo_lead` no servidor; stop-loss no webhook; views de métricas; fechamento automático; leitura de leads do CRM (Dashy) | números do dashboard batem com a Lista de Chamadas da Api4Com |
 
 ## 9. Rotas do backend (implementadas)
@@ -319,11 +321,16 @@ Todas ficam em `plataforma/api/`, sem dependências. As rotas `usuarios` e
 | `POST /api/telefonia` `tabular` | `{chamadaId, tabulacao, observacao?, agendadoPara?}` | grava a tabulação, atualiza o lead e aplica o stop-loss |
 | `POST /api/telefonia` `conferir` | SDR | fecha ligações que ficaram abertas (`GET /calls`) |
 | `POST /api/webhook?u=&s=` | aviso Api4Com v1.8 | `channel-answer` e `channel-hangup`: idempotência, atendimento, fim, custo, gravação e stop-loss |
+| `POST /api/dashy` `conectar` · `desconectar` | `{email, senha, reconectarSozinho}` | login no Dashy da própria pessoa (API interna do site do Dashy, Supabase Auth); guarda a sessão cifrada e, se pedido, a senha cifrada |
+| `POST /api/dashy` `ler` | `{automatico?}` | lê os leads visíveis à pessoa no Dashy em partes (até ~40 s por pedido) e grava em `dashy_leads` |
+| `POST /api/dashy` `enviar` · `enviar_fila` | `{registroId?}` | registra no Dashy a atividade (`lead_timeline`, kind `call`) e a próxima ação (`lead_tasks`) com id fixo (sem duplicar) |
+| `POST /api/dashy` `agenda` | assinatura `X-Agenda-Dashy` | chamado pelo pg_cron a cada 3 min (07h–22h): leituras com mais de 3 h e, das 20h às 22h, a fila |
 
 Leituras e escritas simples vão direto do navegador ao Supabase, com RLS e
 RPCs: sessão, heartbeat, pausa, travas, transbordo, fechamento e importação
-(`importar_base`, em lotes). A leitura de leads do CRM (Dashy) fica para o
-Marco 4.
+(`importar_base`, em lotes). O painel do Dashy, os registros e o relatório
+usam as RPCs `dashy_painel` e `dashy_relatorio`. A importação de leads do CRM
+(Dashy) para a base de discagem fica para o Marco 4.
 
 ## 10. Riscos e pontos a decidir
 
@@ -333,7 +340,8 @@ Marco 4.
   `hangupCause` ou pelo SDR. O MVP já deixa o botão "É caixa postal" pronto.
 - **Tarifas reais**: os valores por evento, o preço por minuto e a cadência
   (30/6) precisam vir do contrato com a operadora.
-- **Agendamentos**: definir se "Agendou" cria uma atividade no Dashy (como faz
-  a Discadora atual).
+- **Dashy sem API pública**: a integração usa a API interna do site do Dashy.
+  Se ela mudar, a leitura e o envio param até o ajuste; os registros ficam na
+  fila e o erro aparece no log e na esteira.
 - **Lista Não Me Perturbe**: a importação já aceita a trava `nao_perturbe`;
   falta definir de onde virá a lista.

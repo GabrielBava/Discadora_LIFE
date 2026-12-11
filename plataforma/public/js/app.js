@@ -39,6 +39,14 @@ import campanhas from './ui/campanhas.js';
 import usuarios from './ui/usuarios.js';
 import usuariosProducao from './ui/usuarios_prod.js';
 import configuracoes from './ui/configuracoes.js';
+import { integracoes, moduloDashy, montarAlertaDashy } from './ui/dashy.js';
+
+// Integrações (todos os usuários): por enquanto, o Dashy CRM.
+const ROTAS_INTEGRACOES = [
+  { grupo: 'Integrações' },
+  { rota: 'integracoes', titulo: 'Integrações', sub: 'Conecte a Discadora aos seus sistemas', icone: 'integracao', tela: integracoes },
+  { rota: 'dashy', titulo: 'Dashy', sub: 'Conexão e leituras, painel do pipeline, registros e esteira de envio', icone: 'dashy', tela: moduloDashy },
+];
 
 const ROTAS_SDR = [
   { grupo: 'Operação' },
@@ -48,6 +56,7 @@ const ROTAS_SDR = [
   { rota: 'transbordo', titulo: 'Transbordo', sub: 'Leads que saíram da discagem para mensagem', icone: 'mensagem', tela: transbordo, contador: 'transbordo' },
   { grupo: 'Resultados' },
   { rota: 'desempenho', titulo: 'Meu desempenho', sub: 'Diário, semanal e mensal · preditiva × manual', icone: 'grafico', tela: desempenho },
+  ...ROTAS_INTEGRACOES,
 ];
 
 const ROTAS_ADMIN = [
@@ -64,6 +73,7 @@ const ROTAS_ADMIN = [
   { rota: 'campanhas', titulo: 'Campanhas', sub: 'Script, turnos, tentativas, tarifas e stop-loss', icone: 'megafone', tela: campanhas },
   { rota: 'usuarios', titulo: 'Usuários & acesso', sub: 'Lista de acesso, ramais e tokens', icone: 'usuarios', tela: usuarios },
   { rota: 'config', titulo: 'Configurações', sub: 'CAC, alertas de bina e janelas por DDD', icone: 'engrenagem', tela: configuracoes },
+  ...ROTAS_INTEGRACOES,
 ];
 
 // Produção: cadastro real de usuários (Supabase Auth) e importação só por planilha.
@@ -345,6 +355,7 @@ async function entrar(usuario, { novoLogin = false } = {}) {
     repo,
     banco,
     api: nuvem?.api || null,
+    sb: nuvem?.sb || null,
     sessao,
     telefonia: producao ? telefonia : null,
     simulador: producao ? null : telefonia,
@@ -385,6 +396,7 @@ async function entrar(usuario, { novoLogin = false } = {}) {
   if (producao) banco.aoRealtime(atualizarTempoReal);
 
   montarCasca();
+  if (producao) montarAlertaDashy(ctx);
   const padrao = usuario.papel === 'admin' ? 'painel' : 'operacao';
   if (novoLogin || !rotasDoUsuario().some((r) => r.rota === rotaDaUrl())) history.replaceState(null, '', `#/${padrao}`);
   window.addEventListener('hashchange', renderizarRota);
@@ -487,7 +499,7 @@ function montarCasca() {
       <main class="principal">
         <header class="topo">
           <div><h1 id="titulo-tela"></h1><div class="sub" id="sub-tela"></div></div>
-          <div class="direita">${producao ? html`<span class="pilula" id="tempo-real"></span>` : ''}<span class="relogio" id="relogio-topo"></span></div>
+          <div class="direita">${producao ? html`<button type="button" class="btn icone fantasma alerta-dashy" id="alerta-dashy" hidden aria-label="Dashy">${icone('sino')}<span class="bolinha" aria-hidden="true"></span></button><span class="pilula" id="tempo-real"></span>` : ''}<span class="relogio" id="relogio-topo"></span></div>
         </header>
         <div class="conteudo" id="conteudo"></div>
       </main>

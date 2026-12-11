@@ -9,6 +9,8 @@
 -- (Projetos que aplicaram uma versão anterior desta migration: rodem também a
 --  0002_permissoes_backend.sql, que dá ao backend as permissões nas tabelas,
 --  e a 0003_webphone_embutido.sql, que liga o webphone da Discadora.)
+-- (Todos os projetos: depois desta, rodem a 0004_integracao_dashy.sql, que
+--  cria o módulo Integrações > Dashy.)
 -- Depois de aplicar (passo a passo completo em plataforma/docs/IMPLANTACAO.md):
 --   * Authentication > Sign In / Providers: desligar "Allow new users to sign up".
 --   * Primeiro admin: inserir o e-mail em public.lista_acesso com papel 'admin'

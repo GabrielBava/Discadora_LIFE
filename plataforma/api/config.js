@@ -78,6 +78,13 @@ async function diagnostico(cfg, faltando) {
     }
     if (s.permissoes_navegador === false) problemas.push('O navegador está sem leitura em algumas tabelas: rode a migration 0001 de novo num projeto limpo.');
     if (!(s.admins_ativos > 0)) problemas.push('Nenhum administrador ativo: siga a etapa 1.6 do guia de implantação.');
+    // Integração Dashy (migration 0004). Não impede o uso da Discadora.
+    try {
+      s.dashy = await sb.rpc('srv_dashy_diagnostico');
+      if (!s.dashy.pg_net || !s.dashy.job_dashy) s.dashy.aviso = 'Envio noturno ao Dashy sem agendador: habilite pg_net e pg_cron e rode a migration 0004 de novo.';
+    } catch (e) {
+      s.dashy = { aplicado: false, aviso: e.status === 404 ? 'Integração Dashy ainda não instalada: rode supabase/migrations/0004_integracao_dashy.sql.' : `erro ${e.status || 'sem resposta'}` };
+    }
     s.problemas = problemas;
   }
   r.supabase = s;

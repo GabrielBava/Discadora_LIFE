@@ -541,3 +541,29 @@ code { padding: 1px 5px; border-radius: 5px; background: var(--superficie-2); bo
 .grafico text.halo { paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
 .mais-linhas { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 12px; }
 .tabela td.tel, .tabela .tel, .tabela td.sem-quebra { white-space: nowrap; }
+
+/* ---------- Integrações e módulo Dashy ---------- */
+.integracoes { display: grid; gap: 20px; grid-template-columns: repeat(auto-fill, minmax(320px, 420px)); }
+.integracao > .corpo { display: grid; gap: 14px; padding: 22px; }
+.logo-integracao { display: block; width: 200px; max-width: 100%; height: auto; }
+.integracao-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.logo-dashy-p { display: block; width: 120px; height: auto; }
+.logo-dashy-modal { display: block; width: 160px; height: auto; }
+.dashy-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; margin-bottom: 18px; }
+.dashy-cab .abas { flex: 1; min-width: 320px; }
+.dashy-alvo { display: grid; gap: 3px; }
+.dashy-alvo .campo { min-width: 200px; }
+.dashy-dados { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; font-size: 13.5px; }
+.dashy-dados dt { color: var(--texto-3); font-weight: 600; }
+.dashy-dados dd { margin: 0; }
+.dashy-linha-info { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
+.dashy-linha-info .btn { margin-left: auto; }
+.filtros .campo.campo-valor { min-width: 0; width: 120px; }
+.tabela .nao-quebra { white-space: nowrap; }
+.texto-critico { color: var(--critico-texto); }
+.caixa-marcar { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--borda); border-radius: var(--raio-p); background: var(--superficie-2); font-size: 13px; cursor: pointer; }
+.caixa-marcar input { margin-top: 3px; accent-color: var(--primaria); }
+.alerta-dashy { position: relative; color: var(--atencao-texto); }
+.alerta-dashy.critico { color: var(--critico-texto); }
+.alerta-dashy .bolinha { position: absolute; top: 7px; right: 8px; width: 9px; height: 9px; border: 2px solid var(--superficie); border-radius: 50%; background: var(--life-coral); animation: pulsa 1.4s infinite; }
+@media (max-width: 900px) { .dashy-cab .abas { min-width: 100%; overflow-x: auto; } }

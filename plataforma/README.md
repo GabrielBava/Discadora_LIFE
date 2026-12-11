@@ -110,7 +110,17 @@ por DDD, intervalo e teto de tentativas; stop-loss para o transbordo.
   15 s quando o Realtime não está disponível;
 - a aba fechada encerra a sessão;
 - a importação de base aceita só o padrão rígido de colunas. A leitura do CRM
-  continua só na simulação.
+  na importação continua só na simulação;
+- **Integrações → Dashy CRM** (todos os usuários): cada pessoa conecta o
+  próprio Dashy com e-mail e senha. A Discadora lê o pipeline dela (somente
+  leitura, a cada 3 h e no botão **Atualizar leitura**), guarda o log de
+  conexões, leituras e envios e acende um sino quando a leitura passa de 6 h.
+  Toda tabulação entra numa fila (*Aguardando → Importado → OK*, ou *Erro*
+  com o motivo) e vira atividade de ligação + próxima ação no lead do Dashy,
+  uma por vez, das 20h às 22h, ou na hora com **Forçar envio**. O admin
+  extrai relatório CSV por pessoa ou equipe. O Dashy não tem API pública: a
+  integração usa a API interna do site e pode precisar de ajuste se o Dashy
+  mudar.
 
 ## Publicar na Vercel
 
@@ -144,6 +154,10 @@ O `vercel.json` aplica:
   e bloquear encerra a sessão na hora. A RLS limita o SDR aos próprios dados.
 - **Webhook.** Cada usuário tem uma URL própria, assinada com HMAC. Avisos sem
   assinatura válida são recusados.
+- **Dashy.** A sessão do Dashy de cada pessoa (e a senha, só se ela marcar
+  *Reconectar sozinho*) fica cifrada no schema `privado`. As chamadas ao
+  Dashy saem só do backend; o agendador do banco chama `/api/dashy` com
+  assinatura própria.
 - **Simulação.** Não coloque dados reais de clientes no modo simulação: ele
   não tem login real.
 - Detalhes em [`docs/PLANO.md`, seção 5](docs/PLANO.md#5-segurança).
@@ -157,6 +171,7 @@ plataforma/
 ├── supabase/migrations/0001_schema.sql   schema, RLS, RPCs, Realtime e Cron
 ├── supabase/migrations/0002_permissoes_backend.sql  permissões do backend (projetos com a 0001 antiga)
 ├── supabase/migrations/0003_webphone_embutido.sql   webphone da Discadora como padrão
+├── supabase/migrations/0004_integracao_dashy.sql    Integrações → Dashy: conexão, leituras, registros, fila e agendador
 ├── vercel.json                           site estático + rotas /api + cabeçalhos de segurança
 ├── package.json                          só "type": "module" (sem dependências)
 ├── api/                                  rotas da Vercel (Node, sem dependências)
@@ -164,7 +179,8 @@ plataforma/
 │   ├── usuarios.js      cadastro, senha, bloqueio e token Api4Com (cifrado)
 │   ├── telefonia.js     saúde do posto, discar, desligar, tabular e conferir
 │   ├── webhook.js       avisos da Api4Com (atendeu / desligou), por usuário
-│   └── _lib/            Supabase, Api4Com, cifra, regras das chamadas
+│   ├── dashy.js         Dashy: conectar, ler leads, enviar a fila e o agendador
+│   └── _lib/            Supabase, Api4Com, Dashy, cifra, regras das chamadas
 └── public/                               site (SPA)
     ├── index.html · css/ · fontes/ · img/
     └── js/
@@ -184,5 +200,7 @@ plataforma/
 3. ~~Api4Com~~: rotas `/api` com o token de cada usuário, webhook por usuário
    e áudio pelo **webphone da Discadora** (ramal no navegador, JsSIP), com a
    extensão Webphone Api4Com como alternativa.
-4. **Motor, custos e analytics no servidor:** reserva do próximo lead,
+4. ~~Integração Dashy~~: conexão por usuário, painel do pipeline (somente
+   leitura), registros e esteira de envio das tabulações.
+5. **Motor, custos e analytics no servidor:** reserva do próximo lead,
    fechamento automático e leitura de leads do CRM (Dashy).

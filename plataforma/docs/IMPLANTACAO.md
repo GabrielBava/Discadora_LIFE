@@ -106,7 +106,10 @@ A migration cria:
 **Depois, em todos os projetos (novos ou antigos):** rode do mesmo jeito a
 [`0004_integracao_dashy.sql`](https://github.com/GabrielBava/Discadora_LIFE/blob/claude/bold-dijkstra-0jqdvn/plataforma/supabase/migrations/0004_integracao_dashy.sql).
 Ela cria o módulo **Integrações → Dashy** (seção 5) e pode rodar mais de uma
-vez.
+vez. Em seguida, rode a
+[`0005_importar_leads_dashy.sql`](https://github.com/GabrielBava/Discadora_LIFE/blob/claude/bold-dijkstra-0jqdvn/plataforma/supabase/migrations/0005_importar_leads_dashy.sql).
+Ela libera o botão **Importar leads** do Dashy (seção 5.5), exige a 0004 e
+também pode rodar mais de uma vez.
 
 ### 1.4 Conferir
 
@@ -516,7 +519,8 @@ senha dela. A Discadora passa a:
 
 ### 5.1 Preparar o banco (uma vez)
 
-1. Rode a `0004_integracao_dashy.sql` no **SQL Editor** (aviso no passo 1.3).
+1. Rode a `0004_integracao_dashy.sql` e depois a
+   `0005_importar_leads_dashy.sql` no **SQL Editor** (aviso no passo 1.3).
 2. Ligue as extensões **pg_cron** e **pg_net** (**Database → Extensions**).
    A migration já tenta ligá-las sozinha. Se precisou ligar à mão, rode a
    0004 de novo.
@@ -591,7 +595,59 @@ para ver a conexão de todos.
 Só entram na fila as tabulações feitas **depois** da 0004. As anteriores não
 são enviadas.
 
-### 5.5 Problemas comuns do Dashy
+### 5.5 Importar leads do Dashy para a discagem
+
+Depois de uma leitura do Dashy com leads novos, aparece no menu lateral, logo
+abaixo de **Importar base**, o item laranja **Importar leads**, com a
+quantidade de leads prontos para importar. Sem leitura, ou com tudo já
+importado, o item some.
+
+1. Clique em **Importar leads**. O resumo mostra a última leitura, os leads
+   lidos, os **novos para importar**, os que estão sem telefone válido e os
+   que já foram importados.
+2. Escolha a **campanha** e, se quiser, o **responsável no Dashy** e as
+   **etapas** do pipeline. Venha tudo marcado.
+3. Clique em **Importar N lead(s) para Meus leads**. A Discadora cria uma
+   base `Dashy · campanha · data hora` e abre **Meus leads** já filtrado pela
+   fonte **Dashy**.
+
+Regras da importação:
+
+- cada pessoa importa só os leads que **ela** leu no próprio Dashy;
+- entra só quem tem celular ou fixo brasileiro válido, de um DDD conhecido;
+- telefone já existente na campanha (de planilha ou de outra importação)
+  **não** é duplicado e aparece como "já importado";
+- importar de novo traz só os leads que chegaram nas leituras seguintes;
+- excluir a base do Dashy libera os leads dela para uma nova importação;
+- a observação do lead guarda pipeline, etapa, empresa e valor do Dashy.
+
+A importação só existe na versão em produção (no modo simulação o item não
+aparece).
+
+### 5.6 Fonte dos leads: Dashy × Bases
+
+Todo lead tem uma **fonte**, que vem da base dele:
+
+| Fonte | De onde vem | Grupo |
+|---|---|---|
+| **Dashy** (selo laranja) | botão **Importar leads** (seção 5.5) | Dashy |
+| **Planilha** (selo azul) | **Importar base** (planilha no padrão rígido) | Bases |
+| **Avulsa** (selo azul) | número digitado na discagem manual | Bases |
+
+- **Meus leads:** o filtro **Fonte** (Todas · Dashy · Bases) mostra a
+  quantidade de cada grupo. A primeira coluna é **Fonte**, com o selo e o
+  nome da base, e a linha tem uma faixa laranja (Dashy) ou azul (Bases). A
+  aba **Bases** também mostra a fonte, e a ficha do lead tem a linha
+  **Fonte**. O filtro fica no endereço (`#/leads?fonte=dashy`).
+- **Operação:** no cartão **Próximos da fila**, o seletor **Fonte** (Bases ·
+  Dashy, com os elegíveis de cada uma) escolhe de onde a preditiva tira os
+  leads. A preditiva segue igual, um a um, com as mesmas regras (turno,
+  janela do DDD, intervalo e teto de tentativas), só que com os leads da
+  fonte escolhida. O palco mostra **Fila: Dashy** ou **Fila: Bases**. A
+  escolha fica guardada por pessoa neste navegador. O padrão é **Bases**.
+  Se a fonte escolhida acabar, a fila avisa e sugere a outra.
+
+### 5.7 Problemas comuns do Dashy
 
 | Sintoma | Causa provável | Solução |
 |---|---|---|
@@ -601,6 +657,9 @@ são enviadas.
 | Registro com erro "Nenhum lead com o telefone…" | o telefone tabulado não está em nenhum lead do Dashy dessa pessoa | ajuste o telefone no Dashy, **Atualizar leitura** e **Forçar envio** |
 | Nada é enviado às 20h | `pg_net` ou `job_dashy` falso, ou `agenda_pronta` falso | passo 5.1. `agenda_pronta` exige `APP_URL` com `https://` |
 | Log com "Invalid API key" ou erro do Dashy | o Dashy mudou a API interna | o sistema tenta redescobrir sozinho. Se persistir, veja o aviso no início desta seção |
+| O item **Importar leads** não aparece | não há leitura do Dashy, todos os leads lidos já foram importados ou estão sem telefone válido, ou falta a 0005 | **Dashy → Atualizar leitura**. Se a leitura tiver leads novos e o item seguir escondido, rode a `0005_importar_leads_dashy.sql` |
+| "Campanha inexistente ou inativa" ao importar | a campanha escolhida foi desativada | ative a campanha ou escolha outra |
+| Fila da Operação vazia | a fonte escolhida não tem leads elegíveis agora | troque a **Fonte** no cartão **Próximos da fila** |
 
 ---
 
@@ -636,6 +695,13 @@ ligue para o seu celular. Não use número de cliente no teste.
       o **Painel** mostra os seus leads. As tabulações do teste aparecem em
       **Registros** e na **Esteira** como *Aguardando*. Num lead de teste,
       use **Forçar envio** e confira a atividade e a tarefa no Dashy.
+- [ ] **Importar leads (Dashy):** com leads novos na leitura, o item laranja
+      **Importar leads** aparece no menu. Importe uma etapa pequena: a
+      Discadora abre **Meus leads** filtrado por **Dashy**, com selo e faixa
+      laranja. O filtro **Bases** mostra só os leads de planilha.
+- [ ] **Operação:** em **Próximos da fila**, troque a **Fonte** para
+      **Dashy**. A lista e o palco mudam, e o **Play** liga um lead do Dashy.
+      Volte para **Bases**.
 
 ---
 
@@ -703,7 +769,7 @@ ligue para o seu celular. Não use número de cliente no teste.
 
 - **Código:** um push na branch de produção publica a versão nova sozinho.
 - **Banco:** quando houver mudanças, elas virão em arquivos novos
-  (`0002_...sql`, `0003_...sql`, `0004_...sql`…). Aplique pelo **SQL
+  (`0002_...sql` … `0005_...sql`…). Aplique pelo **SQL
   Editor**, como no passo 1.3, na ordem dos números. **Não** rode de novo a
   `0001`.
 
@@ -730,4 +796,11 @@ select status, count(*) from public.dashy_registros group by status;
 
 -- Dashy: agendador
 select public.srv_dashy_diagnostico();
+
+-- Leads por fonte (crm = Dashy; arquivo = planilha; manual = avulsa)
+select b.origem, count(l.*) from public.leads l join public.bases b on b.id = l.base_id group by b.origem;
+
+-- Importações do Dashy por pessoa
+select p.nome, i.resultado, count(*), max(i.importado_em)
+  from public.dashy_importados i join public.perfis p on p.id = i.usuario_id group by 1, 2 order by 1, 2;
 ```

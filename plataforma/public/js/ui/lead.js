@@ -8,7 +8,8 @@ import { criarItemTransbordo } from '../dominio/stoploss.js';
 import { textoHoraLocal } from '../dominio/turnos.js';
 import { agora } from '../relogio.js';
 import { icone } from './icones.js';
-import { abrirGaveta, toast, pilulaStatus, aviso, confirmar } from './componentes.js';
+import { abrirGaveta, toast, pilulaStatus, pilulaFonte, aviso, confirmar } from './componentes.js';
+import { fonteDaBase } from '../dominio/fonte.js';
 
 // ---------- Esteira ----------
 
@@ -53,6 +54,7 @@ export function htmlRecomendacao(rec) {
 export function htmlFicha(lead, { campanha, base, dono }) {
   const uf = DDDS[lead.ddd]?.[0] || '';
   return html`<dl class="ficha">
+    <div><dt>Fonte</dt><dd>${pilulaFonte(lead.dashy_id ? 'dashy' : fonteDaBase(base))}</dd></div>
     <div><dt>Telefone</dt><dd>${telefone(lead.telefone)} <span class="fraco">· DDD ${lead.ddd} ${uf} · lá ${textoHoraLocal(agora(), lead.ddd)}</span></dd></div>
     <div><dt>E-mail</dt><dd>${lead.email || '—'}</dd></div>
     <div><dt>Campanha</dt><dd>${campanha?.nome || '—'}</dd></div>

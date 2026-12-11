@@ -125,6 +125,21 @@ export function criarRepositorioRemoto(espelho, { sb, api, usuarioAtual, supabas
         espelho.aplicar('leads', novos);
         return { ...(ultima ? daLinha('bases', ultima) : base), importados, duplicados };
       },
+      // Leads lidos do Dashy -> discagem (importar_leads_dashy): base nova de fonte Dashy.
+      async resumoDashy() {
+        exigir(ativo());
+        return rpc('dashy_importacao_resumo', {});
+      },
+      async importarDashy({ campanhaId, etapas = null, dono = null }) {
+        exigir(ativo());
+        const r = await rpc('importar_leads_dashy', { p_campanha: campanhaId, p_etapas: etapas, p_dono: dono });
+        if (r?.base) {
+          espelho.aplicar('bases', [r.base]);
+          const novos = await lerTudo(() => sb.from('leads').select('*').eq('base_id', r.base.id).order('id'));
+          espelho.aplicar('leads', novos);
+        }
+        return { base: r?.base ? daLinha('bases', r.base) : null, importados: r?.importados || 0, duplicados: r?.duplicados || 0 };
+      },
     },
 
     leads: {

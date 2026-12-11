@@ -8,7 +8,8 @@ import { turnoDe, textoHoraLocal } from '../dominio/turnos.js';
 import { normalizarTelefone } from '../dominio/importacao.js';
 import { ehContato } from '../dominio/custos.js';
 import { icone } from './icones.js';
-import { abrirModal, toast, segmentado, vazio, aviso } from './componentes.js';
+import { abrirModal, toast, segmentado, vazio, aviso, pilulaFonte } from './componentes.js';
+import { fonteDaBase, GRUPOS_FONTE } from '../dominio/fonte.js';
 import { abrirSaude, verificarSilencioso, montarResumo } from './saude.js';
 import { verificarAudio } from '../sessao/saude.js';
 
@@ -42,7 +43,7 @@ export default {
         <div class="grade">
           <section class="palco" id="palco" aria-live="polite"></section>
           <section class="cartao">
-            <div class="cab"><h3>Próximos da fila</h3><span class="sub" id="fila-resumo"></span></div>
+            <div class="cab"><h3>Próximos da fila</h3><span class="sub" id="fila-resumo"></span><div class="acoes" id="fila-fonte"></div></div>
             <div class="corpo" id="fila"></div>
           </section>
           <section class="cartao">
@@ -94,7 +95,7 @@ export default {
         if (a?.tipo === 'sem_leads') return { classe: 'disponivel', ico: 'relogio', titulo: 'Sem leads elegíveis agora', texto: `${a.texto}${a.ate ? ` O próximo libera às ${hora(a.ate)}.` : ' Importe uma base ou aguarde os intervalos.'}` };
         if (a?.tipo === 'fora_turno') return { classe: 'disponivel', ico: 'turno', titulo: 'Fora do turno de discagem', texto: `${a.texto}${a.ate ? ` Próximo turno às ${hora(a.ate)}.` : ''}` };
         if (a?.tipo === 'limite') return { classe: 'disponivel', ico: 'relogio', titulo: 'Aguardando a cota da Api4Com', texto: a.texto };
-        return { classe: 'disponivel', ico: 'fone', titulo: 'Disponível', texto: 'Buscando o próximo lead da fila…' };
+        return { classe: 'disponivel', ico: 'fone', titulo: 'Disponível', texto: `Buscando o próximo lead da fila (fonte ${GRUPOS_FONTE[e.fonte]?.rotulo || 'Bases'})…` };
       }
       if (e.estado === 'discando') return { classe: 'discando', ico: 'fone', titulo: 'Discando…', texto: `Pedindo a ligação para ${nome} (POST /calls).` };
       if (e.estado === 'chamando') return { classe: 'chamando', ico: 'fone', titulo: 'Chamando', texto: `${nome} · ${telefone(ch.lead.telefone)} · o pop-up abre quando atender.`, desde: ch.registro.iniciada_em };
@@ -121,6 +122,7 @@ export default {
             </div>
           </div>
           <div class="grupo-botoes">
+            ${e.modo === 'preditiva' ? html`<span class="pilula fonte ${e.fonte === 'dashy' ? 'fonte-dashy' : 'fonte-base'}" data-fila-fonte="${e.fonte}" title="Fonte da fila da preditiva (troque em “Próximos da fila”)">${icone(e.fonte === 'dashy' ? 'dashy' : 'upload', 'p')}Fila: ${GRUPOS_FONTE[e.fonte]?.rotulo || 'Bases'}</span>` : ''}
             ${segmentado('modo', [{ valor: 'preditiva', rotulo: 'Preditiva' }, { valor: 'manual', rotulo: 'Manual' }], e.modo, 'Modo de discagem')}
             ${e.estado === 'pausado'
               ? html`<button type="button" class="btn btn-play" data-acao="play" ${verificando || ch ? 'disabled' : ''}>${icone(verificando ? 'atualizar' : 'play')} ${verificando ? 'Verificando o posto…' : 'Play'}</button>`
@@ -131,6 +133,7 @@ export default {
           <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
             <span class="nome">${ch.lead.nome}</span>
             <span class="pilula ${ch.registro.modo === 'manual' ? 'marca' : 'info'}">${ch.registro.modo === 'manual' ? 'Manual' : 'Preditiva'}</span>
+            ${pilulaFonte(ch.lead.dashy_id ? 'dashy' : fonteDaBase(basesPorId.get(ch.lead.base_id)))}
             <span class="pilula">${ch.registro.tentativa_n}ª de ${ch.campanha.max_tentativas} tentativas</span>
             ${ch.registro.retorno ? html`<span class="pilula">${RETORNOS[ch.registro.retorno]?.rotulo}</span>` : ''}
             <span style="margin-left:auto" class="grupo-botoes">
@@ -187,28 +190,39 @@ export default {
     }
 
     let mapaLeads = new Map();
+    let basesPorId = new Map();
     async function carregarLeads() {
-      const meus = await repo.leads.listar({ donoId: ctx.usuario.id });
+      const [meus, bases] = await Promise.all([repo.leads.listar({ donoId: ctx.usuario.id }), repo.bases.listar()]);
       mapaLeads = new Map(meus.map((l) => [l.id, l]));
+      basesPorId = new Map(bases.map((b) => [b.id, b]));
     }
     const nomeLead = (id) => mapaLeads.get(id)?.nome || '—';
 
     // ---------- Fila ----------
 
     async function renderFila() {
-      const { fila, bloqueios, proximoLiberado, ctx: c } = await discador.filaAtual();
+      const { fila, bloqueios, proximoLiberado, ctx: c, fonte, porFonte, ativosPorFonte } = await discador.filaAtual();
       if (destruida) return;
       const resumo = [...bloqueios.entries()].sort((a, b) => b[1] - a[1]);
-      montar(el('fila-resumo'), html`${numero(fila.length)} elegíveis agora`);
+      const rotuloFonte = GRUPOS_FONTE[fonte].rotulo;
+      montar(el('fila-resumo'), html`${numero(fila.length)} elegíveis agora · fonte ${rotuloFonte}`);
+      // Fonte da operação: a preditiva liga um a um só os leads da fonte escolhida.
+      montar(el('fila-fonte'), html`<span class="rotulo-inline">Fonte</span>${segmentado('fonte', [
+        { valor: 'bases', rotulo: html`${icone('upload', 'p')} Bases <span class="n">${numero(porFonte.bases)}</span>` },
+        { valor: 'dashy', rotulo: html`${icone('dashy', 'p')} Dashy <span class="n">${numero(porFonte.dashy)}</span>` },
+      ], fonte, 'Fonte da operação')}`);
+      raiz.querySelectorAll('#fila-fonte [data-segmentado="fonte"] button').forEach((b) => { b.title = `${GRUPOS_FONTE[b.dataset.valor].dica} (elegíveis agora)`; });
       montar(el('fila'), html`
         ${fila.length ? html`<ol class="lista-fila">${fila.slice(0, 5).map((l, i) => html`<li>
             <span class="ordem">${i + 1}</span>
             <span class="info"><strong>${l.nome}</strong><small>${telefone(l.telefone)} · DDD ${l.ddd} ${DDDS[l.ddd]?.[0] || ''} (lá ${textoHoraLocal(c.agora, l.ddd)}) · ${(l.tentativas || 0) + 1}ª tentativa</small></span>
             <button type="button" class="btn p fantasma" data-ver-lead="${l.id}">Ver</button>
           </li>`)}</ol>`
-          : vazio('Fila vazia agora', c.turno ? 'Todos os leads ativos estão bloqueados por alguma regra (veja abaixo).' : 'Fora do turno de discagem.')}
+          : !ativosPorFonte[fonte]
+            ? vazio(`Nenhum lead ativo na fonte ${rotuloFonte}`, fonte === 'dashy' ? 'Importe os leads lidos do Dashy pelo botão “Importar leads” no menu, ou troque a fonte para Bases.' : 'Importe uma base por planilha, ou troque a fonte para Dashy.')
+            : vazio('Fila vazia agora', c.turno ? `Todos os leads ativos da fonte ${rotuloFonte} estão bloqueados por alguma regra (veja abaixo).` : 'Fora do turno de discagem.')}
         ${resumo.length ? html`<div class="bloqueios" style="margin-top:12px">${resumo.map(([k, n]) => html`<span class="pilula">${numero(n)} ${ROTULO_BLOQUEIO[k] || k}</span>`)}${proximoLiberado ? html`<span class="pilula info">${icone('relogio', 'p')} próximo libera às ${hora(proximoLiberado)}</span>` : ''}</div>` : ''}
-        <p class="fraco pequeno" style="margin-top:10px">Ordem: menos tentativas primeiro, depois quem espera há mais tempo. Regras: turno, janela do DDD, intervalo mínimo, 1 tentativa por turno e teto da campanha.</p>`);
+        <p class="fraco pequeno" style="margin-top:10px">Fonte: a preditiva liga só os leads da fonte escolhida (Bases = planilhas; Dashy = importados do Dashy). Ordem: menos tentativas primeiro, depois quem espera há mais tempo. Regras: turno, janela do DDD, intervalo mínimo, 1 tentativa por turno e teto da campanha.</p>`);
     }
 
     // ---------- Webphone, cota e turno ----------
@@ -409,6 +423,13 @@ export default {
       if (b.matches('tr[data-lead]')) { ctx.abrirLead(b.dataset.lead); return; }
       const seg = b.closest('[data-segmentado]')?.dataset.segmentado;
       if (seg === 'modo') { await discador.definirModo(b.dataset.valor); return; }
+      if (seg === 'fonte') {
+        if (b.dataset.valor === discador.estado().fonte) return;
+        discador.definirFonte(b.dataset.valor);
+        renderFila();
+        toast(`Fila da operação: ${GRUPOS_FONTE[b.dataset.valor].rotulo}. A preditiva segue um a um com os leads dessa fonte.`, 'info');
+        return;
+      }
       if (seg === 'webphone') {
         await repo.usuarios.definirModoWebphone(b.dataset.valor);
         // Um ramal registrado em dois lugares toca nos dois: a extensão assume sozinha.
@@ -484,6 +505,8 @@ export default {
           renderUltimas();
         }
         if (tabelas.has('usuarios')) renderWebphone();
+        // Base nova (planilha ou Dashy): a fila e as contagens por fonte mudam.
+        if (tabelas.has('bases') && !tabelas.has('*')) { await carregarLeads(); if (!destruida) renderFila(); }
       },
       destruir() {
         destruida = true;

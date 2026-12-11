@@ -20,16 +20,24 @@ import { TABULACAO } from './config.js';
 import { emissor, gerarCallRef, uuid, MIN } from './util.js';
 import { agora, paraReal } from './relogio.js';
 import { contextoMotor, montarFila, aplicarResultado } from './dominio/motor.js';
+import { grupoDoLead, GRUPOS_FONTE } from './dominio/fonte.js';
 import { custoChamada, curvaPorTentativa } from './dominio/custos.js';
 import { avaliarStopLoss, criarItemTransbordo } from './dominio/stoploss.js';
 import { turnoDe } from './dominio/turnos.js';
 import { interpretarWebhook, RESPOSTAS_DISCAR } from './telefonia/api4com.js';
+
+// Fonte da fila da preditiva (Bases ou Dashy), guardada por usuário neste navegador.
+const chaveFonte = (usuarioId) => `discadora:fonte-fila:${usuarioId}`;
+function fonteGuardada(usuarioId) {
+  try { return localStorage.getItem(chaveFonte(usuarioId)) === 'dashy' ? 'dashy' : 'bases'; } catch { return 'bases'; }
+}
 
 export function criarDiscador({ repo, telefonia, limitador, usuario }) {
   const eventos = emissor();
   const s = {
     estado: 'pausado',        // pausado | disponivel | discando | chamando | em_ligacao | pos_atendimento
     modo: 'preditiva',        // preditiva | manual
+    fonte: fonteGuardada(usuario.id), // bases | dashy: de onde a preditiva tira os leads
     motivoPausa: 'aguardando_play',
     pausaDesde: agora(),
     pausaAgendada: null,      // { motivo, automatica } pedido durante uma ligação
@@ -145,23 +153,51 @@ export function criarDiscador({ repo, telefonia, limitador, usuario }) {
     if (modo === 'preditiva' && s.estado === 'disponivel' && !s.chamada) proximo();
   }
 
+  // Troca a fonte da fila. Vale para a próxima discagem da preditiva.
+  function definirFonte(fonte) {
+    const nova = fonte === 'dashy' ? 'dashy' : 'bases';
+    if (nova === s.fonte) return;
+    s.fonte = nova;
+    try { localStorage.setItem(chaveFonte(usuario.id), nova); } catch { /* navegador sem armazenamento */ }
+    if (s.estado === 'disponivel' && s.modo === 'preditiva' && !s.chamada) {
+      limparTimer();
+      s.aguardo = null;
+      emitir();
+      proximo();
+      return;
+    }
+    emitir();
+  }
+
   // ---------------- Fila e discagem ----------------
 
   async function filaAtual() {
-    const [leads, campanhas, config, chamadas] = await Promise.all([
+    const [leads, campanhas, config, chamadas, bases] = await Promise.all([
       repo.leads.listar({ donoId: usuario.id, status: ['novo', 'em_tentativa'] }),
       repo.campanhas.listar(),
       repo.config.obter(),
       repo.chamadas.listar({ desde: agora() - 24 * 60 * MIN }),
+      repo.bases.listar(),
     ]);
     const ctx = contextoMotor({ agora: agora(), config, chamadas });
-    const r = montarFila(leads, new Map(campanhas.map((c) => [c.id, c])), ctx);
-    if (pulados.size) {
-      const t = Date.now();
-      for (const [id, ate] of pulados) if (ate <= t) pulados.delete(id);
-      r.fila = r.fila.filter((l) => !pulados.has(l.id));
+    const campanhasPorId = new Map(campanhas.map((c) => [c.id, c]));
+    const basesPorId = new Map(bases.map((b) => [b.id, b]));
+    const fonte = s.fonte;
+    const t = Date.now();
+    for (const [id, ate] of pulados) if (ate <= t) pulados.delete(id);
+    // Elegíveis agora em cada fonte (para o seletor da tela) e a fila da fonte escolhida.
+    const porFonte = { bases: 0, dashy: 0 };
+    const ativosPorFonte = { bases: 0, dashy: 0 };
+    const daFonte = [];
+    for (const l of leads) {
+      const g = grupoDoLead(l, basesPorId);
+      ativosPorFonte[g]++;
+      if (g === fonte) daFonte.push(l);
     }
-    return { ...r, ctx };
+    for (const l of montarFila(leads, campanhasPorId, ctx).fila) if (!pulados.has(l.id)) porFonte[grupoDoLead(l, basesPorId)]++;
+    const r = montarFila(daFonte, campanhasPorId, ctx);
+    if (pulados.size) r.fila = r.fila.filter((l) => !pulados.has(l.id));
+    return { ...r, ctx, fonte, porFonte, ativosPorFonte };
   }
 
   async function proximo() {
@@ -169,7 +205,7 @@ export function criarDiscador({ repo, telefonia, limitador, usuario }) {
     if (ocupado) { agendarProximo(250); return; }
     ocupado = true;
     try {
-      const { fila, ctx, proximoLiberado, proximoTurno } = await filaAtual();
+      const { fila, ctx, proximoLiberado, proximoTurno, fonte, porFonte } = await filaAtual();
       if (s.estado !== 'disponivel' || s.modo !== 'preditiva' || s.chamada) return;
       if (!ctx.turno) {
         s.aguardo = { tipo: 'fora_turno', texto: 'Fora dos turnos de discagem (manhã, tarde e fim do dia).', ate: proximoTurno };
@@ -178,7 +214,12 @@ export function criarDiscador({ repo, telefonia, limitador, usuario }) {
         return;
       }
       if (!fila.length) {
-        s.aguardo = { tipo: 'sem_leads', texto: 'Nenhum lead elegível agora.', ate: proximoLiberado };
+        const outra = fonte === 'dashy' ? 'bases' : 'dashy';
+        s.aguardo = {
+          tipo: 'sem_leads',
+          texto: `Nenhum lead elegível agora na fonte ${GRUPOS_FONTE[fonte].rotulo}.${porFonte[outra] ? ` Há ${porFonte[outra]} elegível(is) em ${GRUPOS_FONTE[outra].rotulo}: troque a fonte em “Próximos da fila”.` : ''}`,
+          ate: proximoLiberado,
+        };
         emitir();
         const espera = proximoLiberado ? Math.min(paraReal(proximoLiberado - agora()) + 500, 30000) : 30000;
         agendarProximo(espera);
@@ -803,6 +844,7 @@ export function criarDiscador({ repo, telefonia, limitador, usuario }) {
     pausar,
     cancelarPausaAgendada,
     definirModo,
+    definirFonte,
     filaAtual,
     discarManual,
     desligar,

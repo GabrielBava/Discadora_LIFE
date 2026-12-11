@@ -1,11 +1,13 @@
 // Meus leads (SDR) / Leads & bases (admin): busca, filtros, status, tentativas,
-// custo acumulado, travas e acesso à ficha com a esteira.
+// custo acumulado, travas e acesso à ficha com a esteira. A fonte do lead
+// (Dashy ou Bases) separa o que veio da leitura do Dashy do que veio de planilha.
 
 import { html, montar, telefone, moeda, hora, dataHora, normalizar, numero, data } from '../util.js';
 import { STATUS_LEAD, RETORNOS, TRAVAS, DDDS } from '../config.js';
 import { agora } from '../relogio.js';
 import { icone } from './icones.js';
-import { pilulaStatus, vazio, toast, segmentado } from './componentes.js';
+import { pilulaStatus, pilulaFonte, vazio, toast, segmentado } from './componentes.js';
+import { fonteDoLead, fonteDaBase, grupoDaFonte, normalizarGrupo, GRUPOS_FONTE } from '../dominio/fonte.js';
 
 const POR_PAGINA = 100;
 
@@ -13,7 +15,9 @@ export default {
   async montar(raiz, ctx) {
     const { repo } = ctx;
     const admin = ctx.usuario.papel === 'admin';
-    const f = { aba: 'leads', busca: '', campanha: '', status: '', dono: '', limite: POR_PAGINA };
+    // #/leads?fonte=dashy abre já filtrado (ex.: depois de importar do Dashy).
+    const fonteUrl = normalizarGrupo(new URLSearchParams(location.hash.split('?')[1] || '').get('fonte'));
+    const f = { aba: 'leads', busca: '', campanha: '', status: '', dono: '', fonte: fonteUrl, limite: POR_PAGINA };
     const [campanhas, usuarios] = await Promise.all([repo.campanhas.listar(), repo.usuarios.listar()]);
     const sdrs = usuarios.filter((u) => u.papel === 'sdr');
     const nomes = ctx.nomes();
@@ -22,6 +26,8 @@ export default {
     montar(raiz, html`
       <div class="filtros">
         ${segmentado('aba', [{ valor: 'leads', rotulo: 'Leads' }, { valor: 'bases', rotulo: 'Bases' }], f.aba, 'Ver')}
+        <span class="rotulo-inline">Fonte</span>
+        ${segmentado('fonte', [{ valor: '', rotulo: 'Todas' }, { valor: 'dashy', rotulo: 'Dashy' }, { valor: 'bases', rotulo: 'Bases' }], f.fonte, 'Fonte')}
         <input class="campo" type="search" data-f="busca" placeholder="Buscar nome, telefone ou e-mail" style="min-width:260px">
         <select class="campo" data-f="campanha"><option value="">Todas as campanhas</option>${campanhas.map((c) => html`<option value="${c.id}">${c.nome}</option>`)}</select>
         <select class="campo" data-f="status"><option value="">Todos os status</option>${Object.entries(STATUS_LEAD).map(([k, v]) => html`<option value="${k}">${v}</option>`)}</select>
@@ -32,27 +38,52 @@ export default {
 
     const lista = raiz.querySelector('[data-lista]');
 
+    // Contagem por fonte nos botões do filtro (com os outros filtros aplicados).
+    function contarFontes(itens, grupoDe) {
+      const n = { '': itens.length, dashy: 0, bases: 0 };
+      for (const x of itens) n[grupoDe(x)]++;
+      raiz.querySelectorAll('[data-segmentado="fonte"] button').forEach((b) => {
+        const v = b.dataset.valor;
+        montar(b, html`${v ? GRUPOS_FONTE[v].rotulo : 'Todas'} <span class="n">${numero(n[v])}</span>`);
+        if (v) b.title = GRUPOS_FONTE[v].dica;
+      });
+    }
+
     async function renderLeads() {
-      const todos = await repo.leads.listar({ campanhaId: f.campanha || undefined, status: f.status || undefined, donoId: f.dono || undefined });
+      const [todos, bases] = await Promise.all([
+        repo.leads.listar({ campanhaId: f.campanha || undefined, status: f.status || undefined, donoId: f.dono || undefined }),
+        repo.bases.listar(),
+      ]);
+      const basesPorId = new Map(bases.map((b) => [b.id, b]));
       const termo = normalizar(f.busca);
       const digitos = f.busca.replace(/\D/g, '');
-      const filtrados = todos
-        .filter((l) => !termo || normalizar(l.nome).includes(termo) || (l.email && normalizar(l.email).includes(termo)) || (digitos.length >= 3 && l.telefone.includes(digitos)))
+      const buscados = todos
+        .filter((l) => !termo || normalizar(l.nome).includes(termo) || (l.email && normalizar(l.email).includes(termo)) || (digitos.length >= 3 && l.telefone.includes(digitos)));
+      contarFontes(buscados, (l) => grupoDaFonte(fonteDoLead(l, basesPorId)));
+      const filtrados = buscados
+        .filter((l) => !f.fonte || grupoDaFonte(fonteDoLead(l, basesPorId)) === f.fonte)
         .sort((a, b) => (b.atualizado_em || 0) - (a.atualizado_em || 0));
       montar(raiz.querySelector('[data-contagem]'), html`${numero(filtrados.length)} lead(s)`);
-      if (!filtrados.length) { montar(lista, vazio('Nenhum lead encontrado', 'Ajuste os filtros ou importe uma base.')); return; }
+      if (!filtrados.length) {
+        montar(lista, f.fonte === 'dashy'
+          ? vazio('Nenhum lead do Dashy aqui', ctx.producao ? 'Leia o Dashy (menu Dashy) e importe pelo botão “Importar leads” no menu.' : 'Na simulação, use “Importar base → Ler do CRM (Dashy)”.')
+          : vazio('Nenhum lead encontrado', 'Ajuste os filtros ou importe uma base.'));
+        return;
+      }
       const t = agora();
       const pagina = filtrados.slice(0, f.limite);
       montar(lista, html`<div class="tabela-wrap"><table class="tabela">
         <thead><tr>
-          <th>Lead</th><th>Telefone</th><th>Campanha</th>${admin ? html`<th>SDR</th>` : ''}<th>Status</th>
+          <th>Fonte</th><th>Lead</th><th>Telefone</th><th>Campanha</th>${admin ? html`<th>SDR</th>` : ''}<th>Status</th>
           <th class="num">Tentativas</th><th>Último retorno</th><th class="num">Custo acum.</th><th>Próxima</th><th>Travas</th>${ctx.discador ? html`<th></th>` : ''}
         </tr></thead>
         <tbody>${pagina.map((l) => {
           const c = campPorId.get(l.campanha_id);
           const travado = (l.travas || []).length > 0;
           const ativo = ['novo', 'em_tentativa'].includes(l.status);
-          return html`<tr class="clicavel" data-lead="${l.id}">
+          const fonte = fonteDoLead(l, basesPorId);
+          return html`<tr class="clicavel linha-fonte-${grupoDaFonte(fonte)}" data-lead="${l.id}" data-fonte="${fonte}">
+            <td>${pilulaFonte(fonte)}<br><small class="fraco">${basesPorId.get(l.base_id)?.nome || ''}</small></td>
             <td><span class="nome-lead">${l.nome}</span>${l.email ? html`<br><small class="fraco">${l.email}</small>` : ''}</td>
             <td class="num">${telefone(l.telefone)}<br><small class="fraco">DDD ${l.ddd} ${DDDS[l.ddd]?.[0] || ''}</small></td>
             <td>${c?.nome || '—'}<br><small class="fraco">${l.origem}</small></td>
@@ -81,17 +112,20 @@ export default {
         if (l.status === 'transbordo') b.transbordo++;
         porBase.set(l.base_id, b);
       }
-      const filtradas = bases.filter((b) => (!f.campanha || b.campanha_id === f.campanha) && (!f.dono || b.dono_id === f.dono) && (!f.busca || normalizar(b.nome).includes(normalizar(f.busca))));
+      const buscadas = bases.filter((b) => (!f.campanha || b.campanha_id === f.campanha) && (!f.dono || b.dono_id === f.dono) && (!f.busca || normalizar(b.nome).includes(normalizar(f.busca))));
+      contarFontes(buscadas, (b) => grupoDaFonte(fonteDaBase(b)));
+      const filtradas = buscadas.filter((b) => !f.fonte || grupoDaFonte(fonteDaBase(b)) === f.fonte);
       montar(raiz.querySelector('[data-contagem]'), html`${numero(filtradas.length)} base(s)`);
-      if (!filtradas.length) { montar(lista, vazio('Nenhuma base', 'Importe uma planilha ou leia do CRM.')); return; }
+      if (!filtradas.length) { montar(lista, vazio('Nenhuma base', 'Importe uma planilha ou os leads lidos do Dashy.')); return; }
       montar(lista, html`<div class="tabela-wrap"><table class="tabela">
-        <thead><tr><th>Base</th><th>Campanha</th><th>Origem</th>${admin ? html`<th>SDR</th>` : ''}<th>Importada</th><th class="num">Leads</th><th class="num">Rejeitadas</th><th class="num">Em discagem</th><th class="num">Com contato</th><th class="num">Agendados</th><th class="num">Transbordo</th></tr></thead>
+        <thead><tr><th>Fonte</th><th>Base</th><th>Campanha</th>${admin ? html`<th>SDR</th>` : ''}<th>Importada</th><th class="num">Leads</th><th class="num">Rejeitadas</th><th class="num">Em discagem</th><th class="num">Com contato</th><th class="num">Agendados</th><th class="num">Transbordo</th></tr></thead>
         <tbody>${filtradas.map((b) => {
           const s = porBase.get(b.id) || { total: 0, discagem: 0, contato: 0, agendados: 0, transbordo: 0 };
-          return html`<tr>
+          const fonte = fonteDaBase(b);
+          return html`<tr class="linha-fonte-${grupoDaFonte(fonte)}" data-fonte="${fonte}">
+            <td>${pilulaFonte(fonte)}</td>
             <td class="nome-lead">${b.nome}${b.arquivo_nome ? html`<br><small class="fraco">${b.arquivo_nome}</small>` : ''}</td>
             <td>${campPorId.get(b.campanha_id)?.nome || '—'}</td>
-            <td>${{ arquivo: 'Planilha', crm: 'CRM (Dashy)', manual: 'Discagem avulsa' }[b.origem] || b.origem}</td>
             ${admin ? html`<td>${nomes.get(b.dono_id) || '—'}</td>` : ''}
             <td class="num">${dataHora(b.criado_em)}</td>
             <td class="num">${numero(s.total)}</td>
@@ -118,6 +152,14 @@ export default {
     raiz.addEventListener('click', async (e) => {
       const b = e.target.closest('button, tr[data-lead]');
       if (!b) return;
+      if (b.closest('[data-segmentado="fonte"]')) {
+        f.fonte = b.dataset.valor;
+        f.limite = POR_PAGINA;
+        raiz.querySelectorAll('[data-segmentado="fonte"] button').forEach((x) => { x.classList.toggle('ativo', x === b); x.setAttribute('aria-pressed', String(x === b)); });
+        history.replaceState(null, '', `#/leads${f.fonte ? `?fonte=${f.fonte}` : ''}`);
+        render();
+        return;
+      }
       if (b.closest('[data-segmentado="aba"]')) {
         f.aba = b.dataset.valor;
         raiz.querySelectorAll('[data-segmentado="aba"] button').forEach((x) => { x.classList.toggle('ativo', x === b); x.setAttribute('aria-pressed', String(x === b)); });

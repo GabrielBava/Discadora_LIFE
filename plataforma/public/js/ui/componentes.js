@@ -3,6 +3,7 @@
 
 import { html, montar, pct, esc } from '../util.js';
 import { ESTADOS_OPERADOR, STATUS_LEAD, MOTIVO_PAUSA } from '../config.js';
+import { FONTES } from '../dominio/fonte.js';
 import { icone } from './icones.js';
 
 // ---------- Toast ----------
@@ -248,6 +249,13 @@ export function pilulaEstado(estado, motivo = null) {
 const CLASSE_STATUS = { novo: 'info', em_tentativa: '', contatado: 'bom', agendado: 'bom', descartado: '', invalido: 'critico', transbordo: 'atencao' };
 export function pilulaStatus(status) {
   return html`<span class="pilula ${CLASSE_STATUS[status] ?? ''}">${STATUS_LEAD[status] || status}</span>`;
+}
+
+// Fonte do lead (Dashy, Planilha, Avulsa): ícone + texto.
+const ICONE_FONTE = { dashy: 'dashy', planilha: 'upload', avulsa: 'fone' };
+export function pilulaFonte(fonte) {
+  const f = FONTES[fonte] || FONTES.planilha;
+  return html`<span class="pilula fonte ${f.classe}" data-fonte="${fonte}">${icone(ICONE_FONTE[fonte] || 'upload', 'p')}${f.rotulo}</span>`;
 }
 
 // Estado da bina: sempre ícone + texto (nunca só cor).

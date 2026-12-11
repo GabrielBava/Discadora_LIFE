@@ -40,6 +40,7 @@ import usuarios from './ui/usuarios.js';
 import usuariosProducao from './ui/usuarios_prod.js';
 import configuracoes from './ui/configuracoes.js';
 import { integracoes, moduloDashy, montarAlertaDashy } from './ui/dashy.js';
+import { importarDashy, montarItemImportarDashy } from './ui/importar_dashy.js';
 
 // Integrações (todos os usuários): por enquanto, o Dashy CRM.
 const ROTAS_INTEGRACOES = [
@@ -76,8 +77,11 @@ const ROTAS_ADMIN = [
   ...ROTAS_INTEGRACOES,
 ];
 
-// Produção: cadastro real de usuários (Supabase Auth) e importação só por planilha.
-const ROTAS_SDR_PRODUCAO = ROTAS_SDR.map((r) => (r.rota === 'importar' ? { ...r, sub: 'Planilha no padrão rígido' } : r));
+// Produção: cadastro real de usuários (Supabase Auth), importação por planilha e
+// "Importar leads" do Dashy (item laranja que aparece quando a leitura do Dashy
+// trouxe leads novos).
+const ROTA_IMPORTAR_DASHY = { rota: 'importar-dashy', titulo: 'Importar leads', sub: 'Leads lidos do Dashy para a discagem (fonte Dashy)', icone: 'dashy', tela: importarDashy, contador: 'importar-dashy', oculto: true };
+const ROTAS_SDR_PRODUCAO = ROTAS_SDR.flatMap((r) => (r.rota === 'importar' ? [{ ...r, sub: 'Planilha no padrão rígido (fonte Bases)' }, ROTA_IMPORTAR_DASHY] : [r]));
 const ROTAS_ADMIN_PRODUCAO = ROTAS_ADMIN.map((r) => (r.rota === 'usuarios' ? { ...r, tela: usuariosProducao, sub: 'Cadastro, acesso, senhas e tokens Api4Com' } : r));
 
 const raiz = document.getElementById('app');
@@ -396,7 +400,7 @@ async function entrar(usuario, { novoLogin = false } = {}) {
   if (producao) banco.aoRealtime(atualizarTempoReal);
 
   montarCasca();
-  if (producao) montarAlertaDashy(ctx);
+  if (producao) { montarAlertaDashy(ctx); montarItemImportarDashy(ctx); }
   const padrao = usuario.papel === 'admin' ? 'painel' : 'operacao';
   if (novoLogin || !rotasDoUsuario().some((r) => r.rota === rotaDaUrl())) history.replaceState(null, '', `#/${padrao}`);
   window.addEventListener('hashchange', renderizarRota);
@@ -488,7 +492,7 @@ function montarCasca() {
         <nav class="nav" aria-label="Menu principal">
           ${rotasDoUsuario().map((r) => (r.grupo
             ? html`<div class="nav-titulo">${r.grupo}</div>`
-            : html`<a class="item-nav" href="#/${r.rota}" data-rota="${r.rota}">${icone(r.icone)}<span>${r.titulo}</span>${r.contador ? html`<span class="contador" data-contador="${r.contador}" hidden></span>` : ''}</a>`))}
+            : html`<a class="item-nav" href="#/${r.rota}" data-rota="${r.rota}" ${r.oculto ? 'hidden' : ''}>${icone(r.icone)}<span>${r.titulo}</span>${r.contador ? html`<span class="contador" data-contador="${r.contador}" hidden></span>` : ''}</a>`))}
         </nav>
         <div class="cartao-usuario">
           <div class="quem">${avatar(u.nome)}<div><strong>${u.nome}</strong><small>${u.papel === 'admin' ? 'Administrador' : 'SDR'}${u.ramal ? ` · ramal ${u.ramal}` : ''}</small></div></div>

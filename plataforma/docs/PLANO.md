@@ -73,6 +73,7 @@ plataforma/
 ├── supabase/migrations/0002_permissoes_backend.sql permissões do backend nas tabelas (atualização)
 ├── supabase/migrations/0003_webphone_embutido.sql  webphone da Discadora como padrão (atualização)
 ├── supabase/migrations/0004_integracao_dashy.sql   Integrações → Dashy: conexão, leituras, registros, fila e agendador
+├── supabase/migrations/0005_importar_leads_dashy.sql  importação dos leads lidos do Dashy para a discagem (fonte Dashy)
 ├── vercel.json                         site estático + rotas /api + cabeçalhos de segurança (região gru1)
 ├── package.json                        "type": "module", sem dependências
 ├── api/                                Vercel Functions (Node 22)
@@ -301,8 +302,8 @@ falso.
 | **1. MVP visual com simulação** (entregue) | SPA completa com dados e Api4Com simulados; papéis Admin/SDR; Play/Pausa; pop-up; tabulação; esteira; custo e CAC; transbordo; dashboard D/S/M; saúde de bina; fechamento | navegação completa sem erros; regras do motor e do stop-loss testadas |
 | **2. Supabase, Auth e RLS** (entregue) | aplicar a migration; repositório remoto (Supabase) com espelho em memória e Realtime; cadastro pelo admin com senha provisória; RPCs de sessão e pausa; pg_cron do heartbeat; importação pela RPC `importar_base` | SDR só vê os próprios dados; perfil inativo é bloqueado; sessão única funcionando entre dispositivos |
 | **3. Api4Com e Webphone** (entregue, com o webphone da Discadora) | rotas `/api` (saúde, discar, desligar, tabular, conferir, token, webhook, webphone); token cifrado; webhook assinado por usuário; áudio pelo webphone da Discadora (JsSIP) ou pela extensão Webphone Api4Com; Realtime do webhook | ligação real ponta a ponta; 401/424/429 tratados; nenhum segredo no navegador |
-| **Integração Dashy** (entregue) | menu Integrações; conexão por usuário (e-mail e senha do Dashy, sessão cifrada); leitura do pipeline para `dashy_leads` (somente leitura, a cada 3 h); log `dashy_eventos`; fila `dashy_registros` alimentada por gatilho em toda tabulação; envio das 20h às 22h (pg_cron + pg_net → `/api/dashy`) ou forçado; relatório CSV do admin | tabulação vira atividade de ligação + próxima ação no lead do Dashy, sem duplicar; erros apontados na esteira |
-| **4. Motor, custos e analytics** | `reservar_proximo_lead` no servidor; stop-loss no webhook; views de métricas; fechamento automático; leitura de leads do CRM (Dashy) | números do dashboard batem com a Lista de Chamadas da Api4Com |
+| **Integração Dashy** (entregue) | menu Integrações; conexão por usuário (e-mail e senha do Dashy, sessão cifrada); leitura do pipeline para `dashy_leads` (somente leitura, a cada 3 h); log `dashy_eventos`; fila `dashy_registros` alimentada por gatilho em toda tabulação; envio das 20h às 22h (pg_cron + pg_net → `/api/dashy`) ou forçado; relatório CSV do admin; **importar leads** do Dashy para a discagem (`importar_leads_dashy`, base de origem `crm`, marcas em `dashy_importados`); **fonte** do lead (Dashy × Bases) em Meus leads e na fila da Operação | tabulação vira atividade de ligação + próxima ação no lead do Dashy, sem duplicar; erros apontados na esteira; leads do Dashy entram na preditiva sem duplicar telefones |
+| **4. Motor, custos e analytics** | `reservar_proximo_lead` no servidor; stop-loss no webhook; views de métricas; fechamento automático | números do dashboard batem com a Lista de Chamadas da Api4Com |
 
 ## 9. Rotas do backend (implementadas)
 
@@ -329,8 +330,14 @@ Todas ficam em `plataforma/api/`, sem dependências. As rotas `usuarios` e
 Leituras e escritas simples vão direto do navegador ao Supabase, com RLS e
 RPCs: sessão, heartbeat, pausa, travas, transbordo, fechamento e importação
 (`importar_base`, em lotes). O painel do Dashy, os registros e o relatório
-usam as RPCs `dashy_painel` e `dashy_relatorio`. A importação de leads do CRM
-(Dashy) para a base de discagem fica para o Marco 4.
+usam as RPCs `dashy_painel` e `dashy_relatorio`. A importação dos leads lidos
+do Dashy para a discagem usa `dashy_importacao_resumo` (contagens, etapas e
+responsáveis) e `importar_leads_dashy` (cria a base `Dashy · campanha · data`,
+de origem `crm`, pula telefones já existentes na campanha e marca cada lead em
+`dashy_importados` para não importar de novo). A **fonte** do lead vem da
+origem da base (`crm` = Dashy; `arquivo` = Planilha; `manual` = Avulsa). A
+fila da Operação filtra a preditiva pela fonte escolhida (Bases ou Dashy),
+guardada por pessoa no navegador.
 
 ## 10. Riscos e pontos a decidir
 

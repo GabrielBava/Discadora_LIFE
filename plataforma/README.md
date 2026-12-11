@@ -78,7 +78,10 @@ discagem manual (lead da lista ou número digitado); pop-up do lead com script
 da campanha, travas, contador de tentativas e último retorno do PABX; tabulação
 (Conversou, Agendou, Descartar, Não atendeu); esteira cronológica; importação de
 base no padrão rígido de colunas ou leitura do CRM (Dashy, simulada); fila de
-transbordo; "Meu desempenho".
+transbordo; "Meu desempenho". Cada lead tem uma **fonte** (Dashy, Planilha ou
+Avulsa): **Meus leads** filtra por Dashy × Bases e mostra a coluna Fonte, e na
+**Operação** o seletor **Fonte** escolhe de onde a preditiva tira os leads,
+um a um, com as mesmas regras.
 
 **Admin:** painel com a equipe em tempo real e indicadores diário/semanal/mensal
 (consolidado, por SDR e Preditiva × Manual); fechamento do dia; custo por
@@ -120,7 +123,11 @@ por DDD, intervalo e teto de tentativas; stop-loss para o transbordo.
   uma por vez, das 20h às 22h, ou na hora com **Forçar envio**. O admin
   extrai relatório CSV por pessoa ou equipe. O Dashy não tem API pública: a
   integração usa a API interna do site e pode precisar de ajuste se o Dashy
-  mudar.
+  mudar;
+- **Importar leads** (item laranja no menu, só quando a leitura do Dashy tem
+  leads novos): leva os leads lidos do Dashy para uma base de discagem (fonte
+  Dashy), por campanha, responsável e etapa, sem duplicar telefones, e abre
+  **Meus leads** filtrado por Dashy.
 
 ## Publicar na Vercel
 
@@ -172,6 +179,7 @@ plataforma/
 ├── supabase/migrations/0002_permissoes_backend.sql  permissões do backend (projetos com a 0001 antiga)
 ├── supabase/migrations/0003_webphone_embutido.sql   webphone da Discadora como padrão
 ├── supabase/migrations/0004_integracao_dashy.sql    Integrações → Dashy: conexão, leituras, registros, fila e agendador
+├── supabase/migrations/0005_importar_leads_dashy.sql  Importar leads do Dashy para a discagem (fonte Dashy)
 ├── vercel.json                           site estático + rotas /api + cabeçalhos de segurança
 ├── package.json                          só "type": "module" (sem dependências)
 ├── api/                                  rotas da Vercel (Node, sem dependências)
@@ -201,6 +209,7 @@ plataforma/
    e áudio pelo **webphone da Discadora** (ramal no navegador, JsSIP), com a
    extensão Webphone Api4Com como alternativa.
 4. ~~Integração Dashy~~: conexão por usuário, painel do pipeline (somente
-   leitura), registros e esteira de envio das tabulações.
-5. **Motor, custos e analytics no servidor:** reserva do próximo lead,
-   fechamento automático e leitura de leads do CRM (Dashy).
+   leitura), registros e esteira de envio das tabulações, importação dos
+   leads lidos para a discagem e fonte da fila (Dashy × Bases).
+5. **Motor, custos e analytics no servidor:** reserva do próximo lead e
+   fechamento automático.

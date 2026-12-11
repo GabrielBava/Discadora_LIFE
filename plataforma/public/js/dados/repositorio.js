@@ -124,6 +124,9 @@ export function criarRepositorio(banco, { usuarioAtual }) {
         await banco.gravar('eventos', eventos);
         return base;
       },
+      // Importação da leitura do Dashy: só no modo produção (o Dashy real fica no servidor).
+      async resumoDashy() { return { lidos: 0, disponiveis: 0, sem_telefone: 0, ja_importados: 0, grupos: [], conectado: false }; },
+      async importarDashy() { throw new Error('A importação do Dashy funciona só na versão em produção.'); },
     },
 
     leads: {

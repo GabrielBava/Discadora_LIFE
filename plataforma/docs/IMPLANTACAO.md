@@ -19,7 +19,9 @@ Se algo der errado, veja os [problemas comuns](#6-problemas-comuns).
 - o e-mail da Life para criar a conta do Supabase;
 - acesso à conta da Vercel que já publica o site atual;
 - acesso de administrador à Api4Com, para conferir usuários e ramais;
-- nos computadores dos SDRs: Chrome, headset e a extensão Webphone Api4Com.
+- nos computadores dos SDRs: Chrome e headset (fone com microfone). A
+  extensão Webphone Api4Com não é mais necessária: o ramal fica online dentro
+  da própria Discadora.
 
 **O que não muda:** a extensão v1.9, o Apps Script e o site atual (a raiz do
 repositório na Vercel) continuam funcionando como hoje. A plataforma nova é um
@@ -89,11 +91,16 @@ A migration cria:
   padrão**;
 - as permissões do backend nas tabelas.
 
-> **Já aplicou a 0001 antes de 11/12/2026?** Rode também a
-> [`0002_permissoes_backend.sql`](https://github.com/GabrielBava/Discadora_LIFE/blob/claude/bold-dijkstra-0jqdvn/plataforma/supabase/migrations/0002_permissoes_backend.sql)
-> do mesmo jeito (copiar, colar e **Run**). Projetos Supabase novos não dão
-> mais ao backend permissão automática nas tabelas, e sem ela o cadastro de
-> usuário dá "Erro inesperado no servidor". Ela pode rodar mais de uma vez.
+> **Já aplicou a 0001 antes de 11/12/2026?** Rode também, nesta ordem e do
+> mesmo jeito (copiar, colar e **Run**):
+>
+> - [`0002_permissoes_backend.sql`](https://github.com/GabrielBava/Discadora_LIFE/blob/claude/bold-dijkstra-0jqdvn/plataforma/supabase/migrations/0002_permissoes_backend.sql):
+>   projetos Supabase novos não dão mais ao backend permissão automática nas
+>   tabelas, e sem ela o cadastro de usuário dá "Erro inesperado no servidor";
+> - [`0003_webphone_embutido.sql`](https://github.com/GabrielBava/Discadora_LIFE/blob/claude/bold-dijkstra-0jqdvn/plataforma/supabase/migrations/0003_webphone_embutido.sql):
+>   passa todos para o **webphone da Discadora** (seção 4.3).
+>
+> As duas podem rodar mais de uma vez.
 
 ### 1.4 Conferir
 
@@ -398,7 +405,7 @@ Há dois caminhos:
      permanente;
   2. **Ramal** (opcional): a Discadora busca sozinha; o digitado (ex.: 1204)
      vale se a busca não achar;
-  3. **Webphone:** extensão aberta e "Você está online" (veja 4.3).
+  3. **Webphone:** o ramal fica online na própria Discadora (veja 4.3).
 
   Quem clicar em **Agora não** vê a janela de novo no próximo acesso, até
   conectar. Ela também abre pela *Verificação do posto*, no botão
@@ -427,17 +434,43 @@ Api4Com aparecem na linha da pessoa. O webhook usa o identificador
 `discadora-preditiva`, separado do `discadora-life` da extensão v1.9: os
 avisos de uma não caem na outra.
 
-### 4.3 Webphone
+### 4.3 Webphone da Discadora
 
-1. No Chrome do SDR, instale a extensão **Webphone Api4Com** (Chrome Web
-   Store).
-2. Entre na extensão com o usuário Api4Com **do próprio SDR**, permita o
-   microfone e use headset.
-3. Deixe a extensão aberta em **uma única janela** do Chrome, mostrando
-   **"Você está online"**.
+O áudio das ligações sai **dentro da Discadora**, sem a extensão da Api4Com.
+É a "integração com webphone próprio" da Api4Com:
 
-Com o Webphone fechado ou offline, a Api4Com recusa a ligação (erro **424**).
-A Discadora pausa e mostra o que fazer.
+1. Na *Verificação do posto* (no login e a cada Play), a Discadora busca no
+   servidor os dados do ramal **da própria pessoa** e conecta o ramal na
+   central de voz da Api4Com (`wss://<empresa>.api4com.com:6443`). O navegador
+   pede o microfone uma vez: clique em **Permitir**. Use headset.
+2. Quando a Discadora disca, a Api4Com liga primeiro para o ramal; o webphone
+   **atende sozinho** e a Api4Com liga para o lead.
+3. Durante a ligação, abre ao lado do pop-up do lead o **painel do webphone**:
+   nome e número, tempo, volume, **Mudo**, **Espera**, **Transferir** (para
+   outro ramal ou número), **Teclado** (tons DTMF, para URA) e **Desligar**.
+   O botão de seta minimiza o painel numa pílula.
+4. No cartão **Webphone** da tela *Operação*: o status do ramal (Online,
+   Conectando, Offline, Com problema), os botões **Ficar online** /
+   **Ficar offline** e o **teclado** para discar um número (lead existente ou
+   número avulso).
+
+Cuidados:
+
+- **Recarregar a página derruba a ligação** em andamento (o ramal vive na
+  aba). Use uma aba só: a Discadora já impede duas sessões.
+- Não deixe a extensão da Api4Com aberta ao mesmo tempo: o ramal tocaria nos
+  dois.
+- A rede precisa liberar a porta **6443** (WebSocket seguro) para
+  `*.api4com.com`. Se a rede da empresa bloquear, a verificação do posto
+  oferece **Usar a extensão Api4Com**; quem preferir também escolhe
+  **Extensão Api4Com** no cartão Webphone. Nesse modo, siga o jeito antigo:
+  extensão **Webphone Api4Com** do Chrome, logada no usuário do próprio SDR,
+  aberta em **uma única janela** e mostrando "Você está online".
+- A senha do ramal vem do servidor só para o dono do ramal, é usada para
+  conectar e não fica gravada no navegador.
+
+Com o ramal offline, a Api4Com recusa a ligação (erro **424**). A Discadora
+pausa e mostra o que fazer.
 
 ### 4.4 Limites da Api4Com
 
@@ -449,7 +482,7 @@ Por usuário e por minuto, a Api4Com aceita:
 
 A Discadora respeita esses limites e espera quando precisa. Evite usar a
 extensão v1.9 e a plataforma nova **ao mesmo tempo** com o mesmo usuário
-Api4Com: os limites e o Webphone são os mesmos.
+Api4Com: os limites e o ramal são os mesmos.
 
 ---
 
@@ -463,12 +496,13 @@ ligue para o seu celular. Não use número de cliente no teste.
 - [ ] O SDR de teste foi cadastrado. Ele entra numa **janela anônima** e
       troca a senha provisória.
 - [ ] O token Api4Com do SDR aparece como **Válido**, com o ramal.
-- [ ] O Webphone Api4Com está aberto e **online**.
+- [ ] O cartão **Webphone** (tela Operação) mostra o ramal **Online**.
 - [ ] A *Verificação do posto* fica toda verde.
 - [ ] Importe uma base pequena (2 ou 3 linhas com celulares da equipe).
-- [ ] **Ligação manual** para o seu celular: o Webphone toca, você atende, o
-      pop-up do lead abre. Desligue e tabule **Conversou**. A duração aparece
-      na esteira do lead.
+- [ ] **Ligação manual** para o seu celular: o painel do webphone abre ao lado
+      do pop-up, o seu celular toca, você atende e ouve pelo headset. Teste
+      **Mudo**, **Espera** e o **Teclado**. Desligue pelo painel e tabule
+      **Conversou**. A duração aparece na esteira do lead.
 - [ ] **Preditiva:** dê **Play**. Deixe uma ligação sem atender: ela é tabulada
       sozinha como *Não atendeu*. Atenda a outra: o pop-up abre. Tabule
       **Agendou**, com data.
@@ -497,7 +531,10 @@ ligue para o seu celular. Não use número de cliente no teste.
 | "Muitas tentativas" no login | limite de login do Supabase por IP | espere alguns minutos ou ajuste em **Authentication → Rate Limits** |
 | Token: "a Api4Com recusou o token" | token errado, removido ou vencido | gere de novo pela opção **E-mail e senha da Api4Com** |
 | Token: "não pôde ser lido" | a `CHAVE_CRIPTOGRAFIA` mudou | cada pessoa cadastra o token de novo |
-| Erro **424** ao discar | Webphone fechado ou offline | abra a extensão em uma janela só, com "Você está online" |
+| Erro **424** ao discar | ramal offline | cartão **Webphone** → **Ficar online** (ou, no modo extensão, abra a extensão em uma janela só, com "Você está online") |
+| Webphone: "Não foi possível conectar ao servidor de voz" | a rede bloqueia a porta 6443 | libere `*.api4com.com:6443` (WebSocket seguro) na rede ou use **Extensão Api4Com** |
+| Webphone: "O navegador bloqueou o microfone" | permissão negada | clique no cadeado da barra de endereço → Microfone → **Permitir** e recarregue |
+| Ligação conecta, mas sem áudio | fone/microfone errado no sistema | troque o dispositivo padrão no Windows/Mac e clique em **Verificar posto** |
 | Erro **429** | muitas ligações por minuto no mesmo usuário Api4Com | a Discadora espera sozinha. Se repetir, veja se o mesmo usuário está em uso na extensão v1.9 |
 | Atendeu, mas o pop-up demora ou a ligação não fecha | o webhook não chega | confira `APP_URL` e o campo `webhook` do diagnóstico, e a proteção em **Standard** (2.5). Depois, admin → **Token** → salve de novo, o que refaz o webhook. Os erros aparecem em **Vercel → Logs**, filtrando por `/api/webhook` |
 | Pílula "Atualizando a cada 15 s" | Realtime indisponível | em **Database → Publications → supabase_realtime**, devem aparecer 10 tabelas. Em **Realtime → Settings**, deixe *Allow public access* ligado. Enquanto isso, a Discadora segue funcionando com atualização a cada 15 s |
@@ -540,8 +577,8 @@ ligue para o seu celular. Não use número de cliente no teste.
 
 - **Código:** um push na branch de produção publica a versão nova sozinho.
 - **Banco:** quando houver mudanças, elas virão em arquivos novos
-  (`0002_...sql`). Aplique pelo **SQL Editor**, como no passo 1.3. **Não**
-  rode de novo a `0001`.
+  (`0002_...sql`, `0003_...sql`). Aplique pelo **SQL Editor**, como no passo
+  1.3, na ordem dos números. **Não** rode de novo a `0001`.
 
 ## Anexo: comandos SQL úteis
 

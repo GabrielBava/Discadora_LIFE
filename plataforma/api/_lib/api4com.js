@@ -65,6 +65,16 @@ export function criarApi4com({ base, token, fetchFn = globalThis.fetch }) {
       return item ? { ramal: String(item.metadata.username), dominio: item.metadata.domain ? String(item.metadata.domain).slice(0, 120) : null } : null;
     },
 
+    // Dados do ramal para o webphone interno (SIP sobre WebSocket). A senha SIP só
+    // vai para o dono do ramal, na rota /api/telefonia (ação "webphone"); não é gravada.
+    async credenciaisSip() {
+      const lista = await pedir('GET', porGateway('sippulse'));
+      const item = Array.isArray(lista) ? lista.find((i) => /^[0-9A-Za-z_.-]{1,32}$/.test(String(i?.metadata?.username || ''))) : null;
+      if (!item) return null;
+      const m = item.metadata || {};
+      return { ramal: String(m.username), dominio: m.domain ? String(m.domain) : null, senha: m.password ? String(m.password) : null };
+    },
+
     integracao,
 
     // Integração de Usuário (webhook): cria ou atualiza. Devolve o id da integração.

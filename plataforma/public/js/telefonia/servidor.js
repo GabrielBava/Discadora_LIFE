@@ -4,6 +4,7 @@
 // espelho: o webhook da Api4Com grava no banco e o Realtime traz para a tela.
 
 import { emissor, MIN } from '../util.js';
+import { criarWebphone } from './webphone.js';
 
 const VALIDADE_SAUDE = 10 * MIN;
 const RITMO_OBSERVAR = 2000;          // sem Realtime: relê a ligação em andamento a cada 2 s
@@ -11,6 +12,7 @@ const LIMITE_OBSERVAR = 3 * 60 * MIN; // depois disso a conferência periódica 
 
 export function criarTelefoniaServidor({ api, espelho, usuarioId }) {
   const eventos = emissor();
+  const webphone = criarWebphone({ api }); // webphone interno (JsSIP); a extensão Api4Com fica de contingência
   let ultimaSaude = null; // { em, r }
 
   // Ligações em andamento desta pessoa. Com o Realtime no ar o atendimento e o
@@ -80,7 +82,8 @@ export function criarTelefoniaServidor({ api, espelho, usuarioId }) {
 
   return {
     servidor: true,
-    soExtensao: true, // o webphone embutido chega numa próxima versão
+    soExtensao: false,
+    webphone,
     aoChamada: (fn) => eventos.on('chamada', fn),
     aoRemovida: (fn) => eventos.on('removida', fn),
     aoAviso: () => () => {},
@@ -141,8 +144,8 @@ export function criarTelefoniaServidor({ api, espelho, usuarioId }) {
     async verificarExtensao() {
       return { ok: true, detalhe: 'Deixe a extensão Webphone Api4Com aberta em uma única janela do Chrome, mostrando “Você está online”.' };
     },
-    async registrarWebphone() {
-      return { ok: false, detalhe: 'O webphone embutido chega numa próxima versão. Use a extensão Webphone Api4Com.' };
-    },
+    // Webphone interno: busca os dados do ramal no servidor e registra (SIP/WebSocket).
+    registrarWebphone: () => webphone.conectar(),
+    encerrar() { webphone.parar(true); },
   };
 }

@@ -10,6 +10,15 @@ import { ehContato } from '../dominio/custos.js';
 import { icone } from './icones.js';
 import { abrirModal, toast, segmentado, vazio, aviso } from './componentes.js';
 import { abrirSaude, verificarSilencioso, montarResumo } from './saude.js';
+import { verificarAudio } from '../sessao/saude.js';
+
+const TECLAS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'];
+const ESTADO_FONE = {
+  online: { rotulo: 'Online', classe: 'bom' },
+  conectando: { rotulo: 'Conectando…', classe: 'info pulsa' },
+  erro: { rotulo: 'Com problema', classe: 'critico' },
+  desligado: { rotulo: 'Offline', classe: '' },
+};
 
 const ROTULO_BLOQUEIO = {
   intervalo: 'no intervalo mínimo',
@@ -44,7 +53,7 @@ export default {
         <div class="grade">
           <section class="cartao">
             <div class="cab"><h3>Webphone</h3><div class="acoes" id="posto-resumo"></div></div>
-            <div class="corpo webphone" id="webphone"></div>
+            <div class="corpo webphone"><div class="webphone" id="webphone"></div><div id="webphone-discar"></div></div>
           </section>
           <section class="cartao">
             <div class="cab"><h3>Turno</h3></div>
@@ -221,19 +230,30 @@ export default {
       if (e.estado === 'pos_atendimento') visor = 'Ligação encerrada';
       if (e.estado === 'pausado') visor = 'Em pausa';
       const desde = e.estado === 'em_ligacao' ? ch.registro.atendida_em : e.estado === 'chamando' ? ch.registro.iniciada_em : null;
+      const extensao = u.modo_webphone === 'extensao';
+      const fone = ctx.telefonia?.webphone;
+      const rf = fone?.retrato();
+      const ef = rf ? ESTADO_FONE[rf.estado] || ESTADO_FONE.desligado : null;
       montarResumo(el('posto-resumo'), ctx);
       montar(el('webphone'), html`
         <div class="visor">
-          <small>Ramal ${u.ramal || '—'} · BINA ${telefone(u.bina) || '—'} · ${ctx.producao || u.modo_webphone === 'extensao' ? 'extensão Api4Com' : 'webphone embutido'}</small>
+          <small>Ramal ${u.ramal || '—'} · BINA ${telefone(u.bina) || '—'} · ${extensao ? 'extensão Api4Com' : 'webphone da Discadora'}</small>
           <strong>${visor}</strong>
           <span class="tempo" ${desde ? html`data-desde="${desde}"` : ''}>${desde ? duracao((agora() - desde) / 1000) : '0:00'}</span>
         </div>
         <div>
           <span class="rotulo" style="margin-bottom:6px">Áudio da ligação</span>
-          ${ctx.producao
-            ? html`<p class="pequeno" style="margin:0">${icone('headset', 'p')} Extensão <strong>Webphone Api4Com</strong> no Chrome: uma janela só, mostrando “Você está online”.</p>
-              <p class="fraco pequeno" style="margin:4px 0 0">Webphone embutido na discadora: em breve.</p>`
-            : segmentado('webphone', [{ valor: 'embutido', rotulo: 'Embutido' }, { valor: 'extensao', rotulo: 'Extensão Api4Com' }], u.modo_webphone, 'Modo do webphone')}
+          ${segmentado('webphone', [{ valor: 'embutido', rotulo: 'Webphone da Discadora' }, { valor: 'extensao', rotulo: 'Extensão Api4Com' }], extensao ? 'extensao' : 'embutido', 'Modo do webphone')}
+          ${extensao
+            ? html`<p class="pequeno" style="margin:6px 0 0">${icone('headset', 'p')} Extensão <strong>Webphone Api4Com</strong> no Chrome: uma janela só, mostrando “Você está online”.</p>`
+            : rf ? html`<div class="wp-status">
+                <span class="pilula ${ef.classe}"><span class="ponto"></span>${ef.rotulo}</span>
+                ${rf.estado === 'online'
+                  ? (rf.chamada ? '' : html`<button type="button" class="btn p fantasma" data-acao="webphone-parar">Ficar offline</button>`)
+                  : rf.estado === 'conectando' ? '' : html`<button type="button" class="btn p" data-acao="webphone-conectar">${icone('sinal', 'p')} ${rf.estado === 'erro' ? 'Reconectar' : 'Ficar online'}</button>`}
+              </div>
+              <p class="fraco pequeno" style="margin:4px 0 0">${rf.detalhe}</p>`
+            : html`<p class="fraco pequeno" style="margin:6px 0 0">O áudio sai aqui no navegador, com fone e microfone.</p>`}
         </div>
         <div class="linha"><span>Ligações no último minuto</span><strong class="num">${cotaLig.usados}/${LIMITES_API4COM['POST /calls']}</strong></div>
         ${barra(cotaLig)}
@@ -254,6 +274,39 @@ export default {
           <div class="bloqueios">${TURNOS.map((x) => html`<span class="pilula ${atual?.codigo === x.codigo ? 'marca' : ''}">${x.rotulo} ${x.inicio}–${x.fim}</span>`)}</div>
           ${simulado() ? html`<p class="fraco pequeno">${icone('laboratorio', 'p')} Relógio simulado${velocidade() > 1 ? ` (${velocidade()}x)` : ''}: mude na gaveta Simulação.</p>` : ''}
         </div>`);
+    }
+
+    // ---------- Teclado do webphone ----------
+
+    function renderDiscar() {
+      montar(el('webphone-discar'), html`
+        <form class="wp-discar" data-form="discar" autocomplete="off">
+          <span class="rotulo">Discar pelo teclado</span>
+          <div class="wp-visor-discar">
+            <input class="campo num" name="numero" inputmode="tel" maxlength="20" placeholder="Digite um número" aria-label="Número com DDD">
+            <button type="button" class="btn p fantasma" data-tecla-apagar aria-label="Apagar o último dígito" title="Apagar">${icone('desfazer', 'p')}</button>
+          </div>
+          <div class="wp-teclas">${TECLAS.map((t) => html`<button type="button" class="wp-tecla" data-tecla="${t}">${t}</button>`)}</div>
+          <button type="submit" class="btn sucesso">${icone('fone', 'p')} Ligar</button>
+        </form>`);
+    }
+
+    async function discarDoTeclado(numeroDigitado) {
+      const tel = normalizarTelefone(numeroDigitado);
+      if (tel.erro) { toast(tel.erro, 'atencao'); return; }
+      const lead = [...mapaLeads.values()].find((l) => l.telefone === tel.e164);
+      if (lead) await ligar(lead.id);
+      else await ligarAvulso(tel.e164);
+      if (discador.estado().chamada) el('webphone-discar').querySelector('[name="numero"]').value = '';
+    }
+
+    async function ficarOnline() {
+      const fone = ctx.telefonia?.webphone;
+      if (!fone) return;
+      const audio = await verificarAudio();
+      if (!audio.ok) { toast(audio.detalhe, 'critico', 6000); return; }
+      const r = await fone.conectar();
+      toast(r.detalhe, r.ok ? 'bom' : 'critico', r.ok ? 4200 : 7000);
     }
 
     // ---------- Discagem manual ----------
@@ -358,14 +411,21 @@ export default {
       if (seg === 'modo') { await discador.definirModo(b.dataset.valor); return; }
       if (seg === 'webphone') {
         await repo.usuarios.definirModoWebphone(b.dataset.valor);
+        // Um ramal registrado em dois lugares toca nos dois: a extensão assume sozinha.
+        if (b.dataset.valor === 'extensao') ctx.telefonia?.webphone?.parar();
         ctx.posto = { verificado: false, ok: false, itens: {} };
         renderWebphone();
-        toast(b.dataset.valor === 'extensao' ? 'Áudio pela extensão Webphone Api4Com. O posto será conferido no próximo Play.' : 'Áudio pelo webphone embutido. O posto será conferido no próximo Play.', 'info');
+        toast(b.dataset.valor === 'extensao' ? 'Áudio pela extensão Webphone Api4Com. O posto será conferido no próximo Play.' : 'Áudio pelo webphone da Discadora. O posto será conferido no próximo Play.', 'info');
         return;
       }
       if (b.dataset.verLead) { ctx.abrirLead(b.dataset.verLead); return; }
       if (b.dataset.ligar) { ligar(b.dataset.ligar); return; }
       if (b.dataset.avulso) { ligarAvulso(b.dataset.avulso); return; }
+      if (b.dataset.tecla || b.matches('[data-tecla-apagar]')) {
+        const campo = el('webphone-discar').querySelector('[name="numero"]');
+        campo.value = b.dataset.tecla ? (campo.value + b.dataset.tecla).slice(0, 20) : campo.value.slice(0, -1);
+        return;
+      }
       const acao = b.dataset.acao;
       try {
         if (acao === 'play') await aoPlay();
@@ -374,9 +434,17 @@ export default {
         if (acao === 'limpar-aviso') discador.limparAviso();
         if (acao === 'desligar') await discador.desligar();
         if (acao === 'verificar-posto') { await abrirSaude(ctx, { motivo: 'manual' }); renderWebphone(); }
+        if (acao === 'webphone-conectar') await ficarOnline();
+        if (acao === 'webphone-parar') ctx.telefonia?.webphone?.parar();
       } catch (e) {
         toast(e.message, 'critico');
       }
+    });
+
+    raiz.addEventListener('submit', (ev) => {
+      if (!ev.target.matches('[data-form="discar"]')) return;
+      ev.preventDefault();
+      discarDoTeclado(ev.target.numero.value).catch((e) => toast(e.message, 'critico'));
     });
 
     let timerBusca = null;
@@ -391,6 +459,7 @@ export default {
     renderPalco();
     renderUltimas();
     renderWebphone();
+    renderDiscar();
     renderTurno();
     renderFila();
 
@@ -402,6 +471,7 @@ export default {
       ultimoEstado = e.estado;
     });
     const intervaloCota = setInterval(() => { renderWebphone(); }, 5000);
+    const desligarFone = ctx.telefonia?.webphone?.aoMudar(() => renderWebphone()) || (() => {});
     document.addEventListener('dpl:posto', renderWebphone);
     const intervaloFila = setInterval(() => { renderFila(); renderTurno(); }, 20000);
 
@@ -418,6 +488,7 @@ export default {
       destruir() {
         destruida = true;
         desligarEstado();
+        desligarFone();
         clearInterval(intervaloCota);
         document.removeEventListener('dpl:posto', renderWebphone);
         clearInterval(intervaloFila);

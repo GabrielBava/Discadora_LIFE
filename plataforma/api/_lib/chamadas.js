@@ -381,6 +381,29 @@ export async function conferir(ctx, perfil) {
 // ---------------------------------------------------------------------------
 // Saúde do posto (token, ramal e webhook do próprio usuário)
 // ---------------------------------------------------------------------------
+// Webphone interno: domínio, ramal e senha SIP do próprio usuário, buscados na
+// Api4Com com o token dele. Nada disso é gravado; a resposta não vai para cache.
+const DOMINIO_SIP = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
+export async function credenciaisWebphone(ctx, perfil) {
+  const { api, motivo } = await clienteDoUsuario(ctx, perfil.id);
+  if (!api) throw new ErroHttp(409, TEXTO_SEM_TOKEN[motivo] || TEXTO_SEM_TOKEN.sem_token, { codigo: 'token' });
+  let sip;
+  try {
+    sip = await api.credenciaisSip();
+  } catch (e) {
+    if (e instanceof ErroApi4com && e.status === 401) {
+      await ctx.sb.rpc('srv_token_invalido', { p_usuario: perfil.id }).catch(() => {});
+      throw new ErroHttp(409, 'A Api4Com recusou o token (removido, vencido ou a senha foi trocada). Cadastre um token novo.', { codigo: 'token' });
+    }
+    throw new ErroHttp(502, `A Api4Com não respondeu ao buscar o ramal (${e?.status || 'sem resposta'}). Tente de novo em instantes.`);
+  }
+  if (!sip) throw new ErroHttp(409, 'Este usuário ainda não tem ramal na Api4Com (no convite com plano, o ramal só aparece depois do pagamento).', { codigo: 'ramal' });
+  if (!sip.dominio || !DOMINIO_SIP.test(sip.dominio) || !sip.senha) {
+    throw new ErroHttp(409, 'A Api4Com não informou o domínio ou a senha do ramal. Use a extensão Webphone Api4Com por enquanto.', { codigo: 'ramal' });
+  }
+  return { ramal: sip.ramal, dominio: sip.dominio.toLowerCase(), senha: sip.senha, servidor: `wss://${sip.dominio.toLowerCase()}:6443` };
+}
+
 export async function saude(ctx, perfil, urlWebhook) {
   const r = {
     token: { ok: false, texto: '' },

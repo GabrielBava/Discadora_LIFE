@@ -24,6 +24,7 @@ import { telaLogin, telaTrocarSenha } from './ui/login.js';
 import { abrirSaude } from './ui/saude.js';
 import { abrirTokenApi4com } from './ui/token_api4com.js';
 import { criarPopup } from './ui/popup.js';
+import { montarPainelWebphone } from './ui/webphone.js';
 import { abrirLead } from './ui/lead.js';
 import { abrirSimulacao } from './ui/simulacao.js';
 import operacao from './ui/operacao.js';
@@ -233,7 +234,7 @@ async function iniciarProducao(cfg) {
   auth.aoSair(() => {
     if (saindo || !ctx) return;
     saindo = true;
-    ctx.discador?.encerrar().catch(() => {});
+    ctx.discador?.encerrar().catch(() => {}).finally(() => ctx.telefonia?.encerrar?.());
     ctx.sessao.desligar();
     telaEncerrada('acesso');
   });
@@ -359,6 +360,7 @@ async function entrar(usuario, { novoLogin = false } = {}) {
 
   sessao.on('encerrada', async ({ motivo }) => {
     await discador?.encerrar().catch(() => {});
+    ctx.telefonia?.encerrar?.();
     sessao.desligar();
     telaEncerrada(motivo);
   });
@@ -390,6 +392,7 @@ async function entrar(usuario, { novoLogin = false } = {}) {
 
   if (discador) {
     criarPopup(ctx);
+    montarPainelWebphone(ctx);
     discador.on('tabulada', () => atualizarContadores());
     const r = await discador.recuperarPendentes();
     if (r.fechadas) toast(`${r.fechadas} ligação(ões) interrompida(s) na última visita foram encerradas como “Não atendeu”.`, 'info', 6000);
@@ -408,6 +411,7 @@ async function sair() {
   }
   saindo = true;
   await ctx?.discador?.encerrar().catch(() => {});
+  ctx?.telefonia?.encerrar?.();
   await ctx?.sessao.encerrar('logout');
   await sairDoLogin();
 }

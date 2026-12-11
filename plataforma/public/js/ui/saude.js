@@ -40,10 +40,10 @@ export function abrirSaude(ctx, { motivo = 'login', resultado = null } = {}) {
 
     const intro = {
       login: ctx.producao
-        ? 'Antes de ficar online, conferimos no servidor o seu token da Api4Com, o ramal e o webhook. As ligações tocam na extensão Webphone da Api4Com.'
+        ? `Antes de ficar online, conferimos no servidor o seu token da Api4Com, o ramal e o webhook. ${ctx.usuario.modo_webphone === 'extensao' ? 'As ligações tocam na extensão Webphone da Api4Com.' : 'Depois, o ramal fica online aqui no webphone da Discadora.'}`
         : 'Antes de ficar online, conferimos o seu token da Api4Com (no servidor), o ramal no webphone e o seu áudio.',
       play: 'O posto precisa estar OK para discar. Veja o que falhou:',
-      manual: ctx.producao ? 'Conferindo token, ramal, webhook e webphone.' : 'Conferindo token, webphone e áudio.',
+      manual: ctx.producao ? 'Conferindo token, ramal, webhook, webphone e áudio.' : 'Conferindo token, webphone e áudio.',
     }[motivo];
 
     const m = abrirModal({
@@ -63,8 +63,10 @@ export function abrirSaude(ctx, { motivo = 'login', resultado = null } = {}) {
         <p class="mudo">${intro}</p>
         <div class="checklist">${ITENS_SAUDE.map((d) => itemHtml(d, itens[d.codigo]))}</div>
         ${concluido && ok ? html`<div class="aviso bom">${icone('ok')}<div><strong>Posto pronto.</strong> ${motivo === 'login' ? 'Você entra em pausa (“Aguardando Play”). Dê Play na tela de Operação para começar.' : 'Tudo certo.'}</div></div>` : ''}
-        ${concluido && !ok ? html`<div class="aviso critico">${icone('critico')}<div><strong>O posto não está pronto para discar.</strong> Corrija o item que falhou e tente de novo.${falhaWebphone ? ' Se o webphone embutido não registrar, use a extensão Webphone Api4Com.' : ''}</div></div>` : ''}
-        ${ctx.producao ? html`<p class="fraco pequeno">${icone('headset', 'p')} Deixe a extensão <strong>Webphone Api4Com</strong> aberta em uma única janela do Chrome, mostrando “Você está online”. Com ela fechada, a Api4Com recusa a ligação (erro 424).</p>` : ''}
+        ${concluido && !ok ? html`<div class="aviso critico">${icone('critico')}<div><strong>O posto não está pronto para discar.</strong> Corrija o item que falhou e tente de novo.${falhaWebphone ? ' Se o webphone da Discadora não conectar (rede da empresa bloqueando a porta 6443, por exemplo), use a extensão Webphone Api4Com.' : ''}</div></div>` : ''}
+        ${ctx.producao ? (ctx.usuario.modo_webphone === 'extensao'
+          ? html`<p class="fraco pequeno">${icone('headset', 'p')} Deixe a extensão <strong>Webphone Api4Com</strong> aberta em uma única janela do Chrome, mostrando “Você está online”. Com ela fechada, a Api4Com recusa a ligação (erro 424).</p>`
+          : html`<p class="fraco pequeno">${icone('headset', 'p')} O ramal fica online aqui mesmo, no <strong>webphone da Discadora</strong> (use fone com microfone). Não abra a extensão da Api4Com ao mesmo tempo: o ramal tocaria nos dois.</p>`) : ''}
         <p class="fraco pequeno">${icone('escudo', 'p')} O token da Api4Com nunca chega ao navegador: ${ctx.producao ? 'ele fica guardado cifrado no servidor, que faz a conferência.' : 'no sistema real a conferência é feita no servidor.'}</p>`);
       m.atualizarRodape(html`
         ${concluido && !ok && falhaAudio ? html`<button type="button" class="btn" data-acao="simular-audio">${icone('laboratorio', 'p')} Simular áudio OK</button>` : ''}
@@ -118,6 +120,7 @@ export function abrirSaude(ctx, { motivo = 'login', resultado = null } = {}) {
       }
       if (acao === 'usar-extensao') {
         await ctx.repo.usuarios.definirModoWebphone('extensao');
+        ctx.telefonia?.webphone?.parar(); // o ramal fica só na extensão
         toast('Modo do webphone: extensão Api4Com.', 'info');
         verificar();
       }

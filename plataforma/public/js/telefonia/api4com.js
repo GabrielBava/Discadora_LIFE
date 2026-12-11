@@ -84,7 +84,7 @@ export const RESPOSTAS_DISCAR = {
   403: { acao: 'pausar', texto: 'A situação do usuário na Api4Com não permite ligar agora. Fale com o administrador da conta.' },
   404: { acao: 'pausar', texto: 'Ramal não encontrado na Api4Com (EXTENSION_NOT_FOUND). O ramal precisa ser buscado de novo.' },
   422: { acao: 'pular', texto: 'Número ou parâmetro inválido: o lead foi marcado como número inválido.' },
-  424: { acao: 'pausar', texto: 'Webphone fechado, offline ou não atendeu. Deixe o webphone online ou use a extensão Api4Com.' },
+  424: { acao: 'pausar', texto: 'O ramal não está online ou não atendeu (erro 424). Clique em “Ficar online” no cartão Webphone (ou abra a extensão Api4Com, se usar ela).' },
   429: { acao: 'aguardar', texto: 'Limite de 15 ligações por minuto do ramal. Aguardando a janela reabrir.' },
   503: { acao: 'repetir', texto: 'Api4Com indisponível no momento. Nova tentativa em alguns segundos.' },
   0: { acao: 'pausar', texto: 'Sem resposta da Api4Com. A ligação pode ter sido feita, então não repetimos sozinhos.' },

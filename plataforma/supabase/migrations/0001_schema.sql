@@ -7,7 +7,8 @@
 --   Tudo roda numa transação: se der erro, nada fica pela metade.
 --   (Quem usa a CLI pode rodar "supabase db push" com o projeto linkado.)
 -- (Projetos que aplicaram uma versão anterior desta migration: rodem também a
---  0002_permissoes_backend.sql, que dá ao backend as permissões nas tabelas.)
+--  0002_permissoes_backend.sql, que dá ao backend as permissões nas tabelas,
+--  e a 0003_webphone_embutido.sql, que liga o webphone da Discadora.)
 -- Depois de aplicar (passo a passo completo em plataforma/docs/IMPLANTACAO.md):
 --   * Authentication > Sign In / Providers: desligar "Allow new users to sign up".
 --   * Primeiro admin: inserir o e-mail em public.lista_acesso com papel 'admin'
@@ -78,7 +79,7 @@ create table public.perfis (
   status        public.status_usuario not null default 'inativo',
   ramal         text check (ramal ~ '^[0-9A-Za-z_.-]{1,32}$'),
   bina          text check (bina ~ '^\+55[1-9][1-9][0-9]{8,9}$'),
-  modo_webphone public.modo_webphone not null default 'extensao',
+  modo_webphone public.modo_webphone not null default 'embutido', -- webphone da Discadora (JsSIP)
   token_status  text not null default 'ausente' check (token_status in ('ausente', 'valido', 'invalido')),
   token_validado_em timestamptz,
   api4com_nome  text,                              -- dono do token na Api4Com (GET /users/me)

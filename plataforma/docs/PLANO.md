@@ -49,7 +49,7 @@ Para colocar no ar, siga o [`IMPLANTACAO.md`](IMPLANTACAO.md).
  │ espelho em memória + Realtime │   Supabase    │ usuarios: cadastro · token   │ key      │  aberto)           │
  │ domínio puro (custos, motor…) │◀── Realtime ──│ webhook assinado por SDR     │          │ Realtime · pg_cron │
  └──────────────┬────────────────┘               └──────────────┬───────────────┘          └────────────────────┘
-                │ áudio: extensão Webphone Api4Com              │ token do usuário (só aqui, cifrado no banco)
+                │ áudio: webphone da Discadora (SIP/WSS)        │ token do usuário (só aqui, cifrado no banco)
                 ▼                                               ▼
            Api4Com (ramal)  ◀─────────────────────────  Api4Com API  ──webhook──▶ /api/webhook?u=&s=
 ```
@@ -71,6 +71,7 @@ plataforma/
 ├── docs/PLANO.md · docs/IMPLANTACAO.md este plano e o passo a passo de implantação
 ├── supabase/migrations/0001_schema.sql schema, RLS, RPCs, Realtime, pg_cron e dados de referência
 ├── supabase/migrations/0002_permissoes_backend.sql permissões do backend nas tabelas (atualização)
+├── supabase/migrations/0003_webphone_embutido.sql  webphone da Discadora como padrão (atualização)
 ├── vercel.json                         site estático + rotas /api + cabeçalhos de segurança (região gru1)
 ├── package.json                        "type": "module", sem dependências
 ├── api/                                Vercel Functions (Node 22)
@@ -155,10 +156,18 @@ para `anon`/`authenticated`.
    - a validação usa `GET /users/me`, e um 401 marca
      `token_status = 'invalido'`;
    - o token nunca volta ao navegador.
-2. **Webphone**: no modo produção, o áudio sai pela extensão Webphone Api4Com,
-   numa janela do Chrome. O webphone embutido (libwebphone) fica para depois:
-   ele precisa de credenciais SIP no navegador, que só poderão ser entregues
-   ao dono do ramal, sem cache.
+2. **Webphone**: o áudio sai pelo **webphone da Discadora** ("integração com
+   webphone próprio" da Api4Com), com JsSIP 3.14 (MIT, em `public/js/vendor`):
+   - `POST /api/telefonia {acao:'webphone'}` devolve ramal, domínio e senha SIP
+     (metadados da integração `sippulse`) **só ao dono do ramal**, com
+     `Cache-Control: no-store`; o navegador usa e descarta (nada em
+     localStorage);
+   - registro em `wss://<domínio>:6443` (CSP libera só `wss://*.api4com.com:6443`);
+   - a ligação pedida por `POST /calls` chega ao ramal com
+     `X-Api4comintegratedcall: true` e é atendida sozinha;
+   - painel da ligação: mudo, espera (re-INVITE), transferir (REFER),
+     teclado (DTMF RFC 2833, ou SIP INFO sem RTP), volume e desligar;
+   - a extensão Webphone Api4Com continua como alternativa (`modo_webphone`).
 3. **Webhook**:
    - uma URL por usuário, assinada:
      `/api/webhook?u={usuario}&s={HMAC-SHA256}`, com a chave também derivada
@@ -290,7 +299,7 @@ falso.
 |---|---|---|
 | **1. MVP visual com simulação** (entregue) | SPA completa com dados e Api4Com simulados; papéis Admin/SDR; Play/Pausa; pop-up; tabulação; esteira; custo e CAC; transbordo; dashboard D/S/M; saúde de bina; fechamento | navegação completa sem erros; regras do motor e do stop-loss testadas |
 | **2. Supabase, Auth e RLS** (entregue) | aplicar a migration; repositório remoto (Supabase) com espelho em memória e Realtime; cadastro pelo admin com senha provisória; RPCs de sessão e pausa; pg_cron do heartbeat; importação pela RPC `importar_base` | SDR só vê os próprios dados; perfil inativo é bloqueado; sessão única funcionando entre dispositivos |
-| **3. Api4Com e Webphone** (entregue, com a extensão Webphone; webphone embutido adiado) | rotas `/api` (saúde, discar, desligar, tabular, conferir, token, webhook); token cifrado; webhook assinado por usuário; áudio pela extensão Webphone Api4Com; Realtime do webhook | ligação real ponta a ponta; 401/424/429 tratados; nenhum segredo no navegador |
+| **3. Api4Com e Webphone** (entregue, com o webphone da Discadora) | rotas `/api` (saúde, discar, desligar, tabular, conferir, token, webhook, webphone); token cifrado; webhook assinado por usuário; áudio pelo webphone da Discadora (JsSIP) ou pela extensão Webphone Api4Com; Realtime do webhook | ligação real ponta a ponta; 401/424/429 tratados; nenhum segredo no navegador |
 | **4. Motor, custos e analytics** | `reservar_proximo_lead` no servidor; stop-loss no webhook; views de métricas; fechamento automático; leitura de leads do CRM (Dashy) | números do dashboard batem com a Lista de Chamadas da Api4Com |
 
 ## 9. Rotas do backend (implementadas)

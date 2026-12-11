@@ -100,8 +100,12 @@ por DDD, intervalo e teto de tentativas; stop-loss para o transbordo.
 - token Api4Com por usuário: colado ou gerado com o e-mail e a senha da
   Api4Com. O servidor testa o token, acha o ramal, configura o webhook e
   guarda tudo cifrado;
-- ligações reais (`POST /calls`) com o Webphone Api4Com. O atendimento e o fim
-  da ligação chegam pelo webhook, com duração, gravação e motivo;
+- ligações reais (`POST /calls`) pelo **webphone da Discadora**: o ramal fica
+  online no navegador (SIP sobre WebSocket com a central da Api4Com), atende
+  sozinho a ligação pedida pela Discadora e abre um painel ao lado do pop-up
+  com mudo, espera, transferir, teclado (DTMF), volume e desligar. O
+  atendimento e o fim da ligação chegam pelo webhook, com duração, gravação e
+  motivo. A extensão Webphone Api4Com continua como alternativa;
 - telas atualizadas pelo Realtime (pílula "Ao vivo"), com atualização a cada
   15 s quando o Realtime não está disponível;
 - a aba fechada encerra a sessão;
@@ -152,6 +156,7 @@ plataforma/
 ├── docs/PLANO.md                         plano técnico (schema, segurança, motor, métricas, marcos)
 ├── supabase/migrations/0001_schema.sql   schema, RLS, RPCs, Realtime e Cron
 ├── supabase/migrations/0002_permissoes_backend.sql  permissões do backend (projetos com a 0001 antiga)
+├── supabase/migrations/0003_webphone_embutido.sql   webphone da Discadora como padrão
 ├── vercel.json                           site estático + rotas /api + cabeçalhos de segurança
 ├── package.json                          só "type": "module" (sem dependências)
 ├── api/                                  rotas da Vercel (Node, sem dependências)
@@ -165,7 +170,8 @@ plataforma/
     └── js/
         ├── dominio/      regras puras (motor, custos, stop-loss, métricas…), usadas também no backend
         ├── dados/        repositório: IndexedDB (simulação) ou Supabase (produção)
-        ├── telefonia/    rotas /api (produção), Api4Com simulada e limites por minuto
+        ├── telefonia/    rotas /api (produção), webphone da Discadora (JsSIP), Api4Com simulada e limites
+        ├── vendor/       bibliotecas de terceiros empacotadas (JsSIP, licenças em LICENCAS.md)
         ├── sessao/       login, sessão única, heartbeat e verificação do posto
         └── ui/           telas do SDR e do admin, gráficos e componentes
 ```
@@ -176,7 +182,7 @@ plataforma/
 2. ~~Supabase, Auth e RLS~~: login real, cadastro pelo admin, sessão única e
    heartbeat no banco, Realtime.
 3. ~~Api4Com~~: rotas `/api` com o token de cada usuário, webhook por usuário
-   e áudio pela extensão Webphone Api4Com. O webphone **embutido** fica para
-   depois.
+   e áudio pelo **webphone da Discadora** (ramal no navegador, JsSIP), com a
+   extensão Webphone Api4Com como alternativa.
 4. **Motor, custos e analytics no servidor:** reserva do próximo lead,
    fechamento automático e leitura de leads do CRM (Dashy).

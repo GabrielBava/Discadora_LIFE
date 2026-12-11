@@ -241,6 +241,14 @@ Os nomes são exatos, em maiúsculas. Ao cadastrar, marque **Production** e
   Redeploy.
 - Não crie `API4COM_URL`: o padrão (`https://api.api4com.com/api/v1`) já está
   certo.
+- **Quer ver o visual antes de ligar o banco?** Crie `MODO_DEMONSTRACAO` com o
+  valor `1` e não cadastre as três variáveis do Supabase. O site abre em
+  **modo demonstração**: todas as telas, com dados fictícios no navegador, a
+  faixa "Simulação" no topo e os usuários de teste (senha `demo`). Não há
+  login real, ligação real nem dado salvo no servidor. Quando as variáveis do
+  Supabase entrarem e você fizer o Redeploy, o site passa sozinho para a
+  produção. Depois disso, apague `MODO_DEMONSTRACAO`: ela é ignorada com o
+  Supabase configurado, mas fica mais claro.
 - **Mudou uma variável? Faça o Redeploy:** abra **Deployments**, clique no ⋯ do
   deploy mais recente e escolha **Redeploy**. As variáveis só valem para
   deploys novos.
@@ -453,7 +461,7 @@ ligue para o seu celular. Não use número de cliente no teste.
 | Sintoma | Causa provável | Solução |
 |---|---|---|
 | Tela "A Discadora ainda não está pronta para uso" | variável faltando ou trocada | corrija o que a tela lista (passo 2.3) e faça o **Redeploy** |
-| Faixa "Simulação" no site publicado | Root Directory errado; as rotas `/api` não foram publicadas | **Settings → Build and Deployment → Root Directory** = `plataforma`, depois Redeploy |
+| Faixa "Simulação" no site publicado | `MODO_DEMONSTRACAO=1` sem as variáveis do Supabase (é o modo demonstração), ou Root Directory errado | cadastre as variáveis do Supabase e faça o Redeploy. Se o diagnóstico não abrir, confira **Settings → Build and Deployment → Root Directory** = `plataforma` |
 | "Não foi possível conectar ao servidor" | `SUPABASE_URL` errada, projeto pausado (Free) ou domínio próprio do Supabase | confira a URL (`https://xxxx.supabase.co`). Se o projeto estiver pausado, clique em *Restore* no Supabase. Um domínio próprio exige ajustar a CSP no `vercel.json` |
 | "E-mail ou senha incorretos" | usuário não existe no Auth ou senha errada | admin → **Senha** gera uma provisória nova |
 | Login: "Seu acesso está inativo" ou "bloqueado" | perfil bloqueado ou criado direto no Supabase, fora da Discadora | admin → **Reativar**. Para o primeiro admin, veja o fim do passo 1.6 |

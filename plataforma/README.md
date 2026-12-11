@@ -25,6 +25,7 @@ Ao abrir, o site chama `GET /api/config`:
 |---|---|
 | 200 com `modo: producao` | **produção**: Supabase Auth, dados no Supabase, telefonia pelas rotas `/api` |
 | 503 com `modo: configuracao_pendente` | tela "ainda não está pronta", com as variáveis que faltam |
+| 200 com `modo: simulacao` | **demonstração**: `MODO_DEMONSTRACAO=1` na Vercel e nenhuma variável do Supabase. Mostra o visual publicado com dados fictícios |
 | 404 (sem backend, como num servidor estático) | **simulação**: IndexedDB do navegador e Api4Com simulada |
 
 ## Abrir no computador (modo simulação)

@@ -1,8 +1,10 @@
 // GET /api/config — o que o navegador precisa para entrar em modo produção:
 // URL do Supabase e a chave PÚBLICA (publishable). Nada secreto sai daqui.
 // GET /api/config?diagnostico=1 — conferência da implantação (só sim/não e contagens).
+// Com MODO_DEMONSTRACAO=1 e nenhuma variável do Supabase, responde modo
+// "simulacao": o site abre com dados fictícios, só para ver o visual.
 
-import { configuracao, pendencias, VERSAO_API, GATEWAY } from './_lib/ambiente.js';
+import { configuracao, pendencias, emDemonstracao, VERSAO_API, GATEWAY } from './_lib/ambiente.js';
 import { rota, responder, parametros } from './_lib/http.js';
 import { criarSupabase } from './_lib/supabase.js';
 
@@ -14,6 +16,10 @@ export default rota(['GET'], async (req, res) => {
     return;
   }
   if (faltando.length) {
+    if (emDemonstracao(cfg)) {
+      responder(res, 200, { modo: 'simulacao', motivo: 'demonstracao', versao: VERSAO_API });
+      return;
+    }
     responder(res, 503, { modo: 'configuracao_pendente', pendencias: faltando, versao: VERSAO_API });
     return;
   }
@@ -31,7 +37,9 @@ async function diagnostico(cfg, faltando) {
       SUPABASE_SECRET_KEY: Boolean(cfg.chaveSecreta),
       CHAVE_CRIPTOGRAFIA: cfg.chaveCripto.length >= 32,
       APP_URL: cfg.appUrl || null,
+      MODO_DEMONSTRACAO: cfg.demonstracao,
     },
+    modo: faltando.length ? (emDemonstracao(cfg) ? 'demonstracao' : 'configuracao_pendente') : 'producao',
     pendencias: faltando,
     webhook: cfg.appUrl ? `${cfg.appUrl}/api/webhook` : null,
     supabase: null,

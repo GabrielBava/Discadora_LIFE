@@ -121,6 +121,8 @@ async function detectarModo() {
   const tipo = resposta.headers.get('Content-Type') || '';
   const dados = tipo.includes('json') ? await resposta.json().catch(() => null) : null;
   if (resposta.ok && dados?.modo === 'producao' && dados.supabaseUrl && dados.supabaseKey) return dados;
+  // MODO_DEMONSTRACAO=1 na Vercel, sem banco ainda: só o visual, com dados fictícios.
+  if (resposta.ok && dados?.modo === 'simulacao') return { modo: 'simulacao' };
   if (resposta.status === 503 && dados?.modo === 'configuracao_pendente') return dados;
   // Hospedagem estática que devolve a página para qualquer endereço: não há backend.
   if (resposta.ok && !dados) return { modo: 'simulacao' };
@@ -148,6 +150,7 @@ function telaConfiguracaoPendente({ pendencias = [] }) {
     titulo: 'A Discadora ainda não está pronta para uso',
     texto: 'Faltam variáveis de ambiente no projeto da Vercel (Settings → Environment Variables). Depois de salvar, faça um novo deploy (Deployments → Redeploy).',
     extra: html`<ul style="text-align:left;margin:0;padding-left:20px;display:grid;gap:4px">${pendencias.map((p) => html`<li><code>${p}</code></li>`)}</ul>
+      <p class="fraco pequeno">Só quer ver o visual antes de ligar o banco? Crie a variável <code>MODO_DEMONSTRACAO</code> com o valor <code>1</code> e faça o Redeploy: o site abre com dados de demonstração.</p>
       <p class="fraco pequeno">O passo a passo está em plataforma/docs/IMPLANTACAO.md.</p>`,
     botoes: [{ rotulo: 'Tentar de novo', primario: true, acao: recarregar }],
   });

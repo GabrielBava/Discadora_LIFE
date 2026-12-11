@@ -26,7 +26,17 @@ export function configuracao() {
     chaveCripto: ler('CHAVE_CRIPTOGRAFIA'),
     appUrl: (ler('APP_URL') || (producao ? `https://${producao}` : '')).replace(/\/+$/, ''),
     api4comUrl: (ler('API4COM_URL') || 'https://api.api4com.com/api/v1').replace(/\/+$/, ''),
+    demonstracao: /^(1|true|sim)$/i.test(ler('MODO_DEMONSTRACAO')),
   };
+}
+
+// Modo demonstração: para ver o visual publicado antes de ligar o banco.
+// Vale só com MODO_DEMONSTRACAO=1 e NENHUMA variável do Supabase: o site abre
+// em simulação (dados fictícios no navegador, sem login real nem ligação).
+// Com o Supabase configurado (mesmo em parte), ele é ignorado: produção, ou a
+// tela de configuração pendente. Assim a produção nunca vira demonstração.
+export function emDemonstracao(cfg = configuracao()) {
+  return cfg.demonstracao && !cfg.supabaseUrl && !cfg.chavePublica && !cfg.chaveSecreta;
 }
 
 // Papel de uma chave legada (JWT): anon, service_role...

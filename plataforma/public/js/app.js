@@ -22,6 +22,7 @@ import { icone, coracao } from './ui/icones.js';
 import { toast, instalarInteracoes, avatar, confirmar, pilulaEstado } from './ui/componentes.js';
 import { telaLogin, telaTrocarSenha } from './ui/login.js';
 import { abrirSaude } from './ui/saude.js';
+import { abrirTokenApi4com } from './ui/token_api4com.js';
 import { criarPopup } from './ui/popup.js';
 import { abrirLead } from './ui/lead.js';
 import { abrirSimulacao } from './ui/simulacao.js';
@@ -393,6 +394,8 @@ async function entrar(usuario, { novoLogin = false } = {}) {
     const r = await discador.recuperarPendentes();
     if (r.fechadas) toast(`${r.fechadas} ligação(ões) interrompida(s) na última visita foram encerradas como “Não atendeu”.`, 'info', 6000);
     if (r.paraTabular) toast('Uma ligação atendida ficou sem tabulação. Tabule para continuar.', 'atencao', 6000);
+    // Primeiro acesso (ou token inválido): passo a passo para conectar a Api4Com.
+    if (producao && ctx.usuario.token_status !== 'valido') await abrirTokenApi4com(ctx, ctx.usuario, { boasVindas: true });
     await abrirSaude(ctx, { motivo: 'login' });
   }
 }

@@ -151,6 +151,9 @@ function erroApi4comParaHttp(e, contexto) {
 
 export async function cadastrarToken(ctx, quem, dados) {
   const alvo = await perfilPorId(ctx, dados.usuarioId || quem.id);
+  // Ramal digitado (opcional): vale quando a busca na Api4Com não acha o ramal.
+  const ramalInformado = String(dados.ramal ?? '').trim();
+  if (ramalInformado && !RAMAL.test(ramalInformado)) throw new ErroHttp(400, 'Ramal inválido. Use só o número do ramal, ex.: 1204.');
   let token = String(dados.token || '').trim();
   if (!token && dados.email && dados.senha) {
     try {
@@ -172,18 +175,28 @@ export async function cadastrarToken(ctx, quem, dados) {
   }
   const avisos = [];
   let ramal = null;
+  let erroRamal = null;
   try {
     ramal = await api.ramal();
-    if (!ramal) avisos.push('Este usuário ainda não tem ramal na Api4Com (no convite com plano, o ramal só aparece depois do pagamento). Use "Buscar ramal" mais tarde.');
   } catch (e) {
-    avisos.push(`Não foi possível buscar o ramal agora (${e?.status || 'sem resposta'}). Use "Buscar ramal" depois.`);
+    erroRamal = e;
+  }
+  const ramalFinal = ramal?.ramal || ramalInformado || null;
+  if (ramal?.ramal && ramalInformado && ramal.ramal !== ramalInformado) {
+    avisos.push(`O ramal deste usuário na Api4Com é ${ramal.ramal} (foi digitado ${ramalInformado}). Ficou o da Api4Com.`);
+  } else if (!ramal?.ramal && ramalInformado) {
+    avisos.push(`Ficou o ramal digitado (${ramalInformado}): ${erroRamal ? `a busca na Api4Com falhou agora (${erroRamal?.status || 'sem resposta'})` : 'a Api4Com não mostrou ramal para este usuário'}. Confira se ele está certo.`);
+  } else if (!ramal?.ramal) {
+    avisos.push(erroRamal
+      ? `Não foi possível buscar o ramal agora (${erroRamal?.status || 'sem resposta'}). Digite o ramal ou use "Buscar ramal" depois.`
+      : 'Este usuário ainda não tem ramal na Api4Com (no convite com plano, o ramal só aparece depois do pagamento). Digite o ramal ou use "Buscar ramal" mais tarde.');
   }
 
   // Salva antes de mexer no webhook: se o token já for de outro perfil, para aqui.
   const salvo = await ctx.sb.rpc('srv_salvar_credenciais', {
     p_usuario: alvo.id,
     p_token_cifrado: cifrar(token, ctx.cfg.chaveCripto),
-    p_ramal: ramal?.ramal || null,
+    p_ramal: ramalFinal,
     p_sip_dominio: ramal?.dominio || null,
     p_integracao_id: null,
     p_api4com_nome: String(eu?.name || eu?.email || '').slice(0, 120) || null,
@@ -193,7 +206,7 @@ export async function cadastrarToken(ctx, quem, dados) {
 
   const integracaoId = await configurarWebhook(ctx, alvo.id, api, avisos);
   if (integracaoId !== null) {
-    await ctx.sb.rpc('srv_atualizar_integracao', { p_usuario: alvo.id, p_ramal: ramal?.ramal || null, p_sip_dominio: ramal?.dominio || null, p_integracao_id: integracaoId });
+    await ctx.sb.rpc('srv_atualizar_integracao', { p_usuario: alvo.id, p_ramal: ramalFinal, p_sip_dominio: ramal?.dominio || null, p_integracao_id: integracaoId });
   }
   const perfil = await ctx.sb.lerUm('perfis', `id=eq.${alvo.id}&select=*`);
   return { perfil, avisos, api4com: { nome: eu?.name || null, email: eu?.email || null } };

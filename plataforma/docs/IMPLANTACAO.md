@@ -372,26 +372,39 @@ ramal por pessoa.
   saída. Quem cria é o administrador da conta da Life na Api4Com;
 - o **e-mail e a senha** desse usuário, ou um **token de acesso** dele.
 
-### 4.2 Cadastrar o token na Discadora
+### 4.2 Conectar a Api4Com na Discadora
 
-O token pode ser cadastrado por dois caminhos:
+Há dois caminhos:
 
-- **pelo próprio SDR:** depois do login abre a *Verificação do posto*. Sem
-  token, aparece o botão **Cadastrar meu token**;
-- **pelo admin:** em **Usuários & acesso**, botão **Token** na linha da pessoa.
+- **pela própria pessoa (usuário de ligação):** no **primeiro acesso**, logo
+  depois de criar a senha, abre sozinha a janela **Conectar minha conta da
+  Api4Com**, com o passo a passo:
+  1. **Conta da Api4Com:** e-mail e senha da Api4Com (o servidor gera um
+     token que não expira) ou **Já tenho o token** para colar um token
+     permanente;
+  2. **Ramal** (opcional): a Discadora busca sozinha; o digitado (ex.: 1204)
+     vale se a busca não achar;
+  3. **Webphone:** extensão aberta e "Você está online" (veja 4.3).
 
-A janela tem duas opções:
+  Quem clicar em **Agora não** vê a janela de novo no próximo acesso, até
+  conectar. Ela também abre pela *Verificação do posto*, no botão
+  **Cadastrar meu token**;
+- **pelo admin:** em **Usuários & acesso**, botão **Token** na linha da pessoa
+  (mesma janela, sem a mensagem de boas-vindas).
 
-- **Gerar com e-mail e senha** (mais simples): a pessoa digita o e-mail e a
-  senha **da Api4Com**. O servidor entra uma vez na Api4Com, cria um token sem
-  validade e o guarda cifrado. **A senha não fica guardada.**
-- **Colar o token:** para quem já tem um token de acesso da Api4Com daquela
-  pessoa.
+As duas opções da janela:
+
+- **E-mail e senha da Api4Com** (padrão, mais simples): o servidor entra uma
+  vez na Api4Com, cria um token **sem validade** e o guarda cifrado. **A senha
+  não fica guardada.**
+- **Já tenho o token:** para quem já tem um token de acesso permanente da
+  Api4Com daquela pessoa.
 
 Ao salvar, o servidor:
 
 1. testa o token na Api4Com;
-2. busca o **ramal** da pessoa;
+2. busca o **ramal** da pessoa (se a busca não achar, fica o digitado; se a
+   Api4Com mostrar outro ramal, fica o da Api4Com e a janela avisa);
 3. configura o **webhook** dela na Api4Com;
 4. guarda o token cifrado.
 
@@ -467,7 +480,7 @@ ligue para o seu celular. Não use número de cliente no teste.
 | Login: "Seu acesso está inativo" ou "bloqueado" | perfil bloqueado ou criado direto no Supabase, fora da Discadora | admin → **Reativar**. Para o primeiro admin, veja o fim do passo 1.6 |
 | Login: "Acesso restrito: este e-mail não está liberado" | o usuário existe no Auth, mas não tem perfil | cadastre a pessoa pela Discadora (**Novo usuário**). Se o e-mail já existir no Auth, apague-o antes em **Authentication → Users** |
 | "Muitas tentativas" no login | limite de login do Supabase por IP | espere alguns minutos ou ajuste em **Authentication → Rate Limits** |
-| Token: "a Api4Com recusou o token" | token errado, removido ou vencido | gere de novo por **Gerar com e-mail e senha** |
+| Token: "a Api4Com recusou o token" | token errado, removido ou vencido | gere de novo pela opção **E-mail e senha da Api4Com** |
 | Token: "não pôde ser lido" | a `CHAVE_CRIPTOGRAFIA` mudou | cada pessoa cadastra o token de novo |
 | Erro **424** ao discar | Webphone fechado ou offline | abra a extensão em uma janela só, com "Você está online" |
 | Erro **429** | muitas ligações por minuto no mesmo usuário Api4Com | a Discadora espera sozinha. Se repetir, veja se o mesmo usuário está em uso na extensão v1.9 |

@@ -3,7 +3,7 @@
 //   criar            (admin) { email, nome, papel, senha, bina? }
 //   atualizar        (admin) { id, nome?, papel?, status?, bina?, ramal? }
 //   redefinir_senha  (admin) { id, senha }
-//   token            (admin ou o próprio) { usuarioId?, token } ou { usuarioId?, email, senha }
+//   token            (admin ou o próprio) { usuarioId?, token, ramal? } ou { usuarioId?, email, senha, ramal? }
 //   remover_token    (admin ou o próprio) { usuarioId? }
 //   reconfigurar     (admin ou o próprio) { usuarioId? } — busca o ramal e refaz o webhook
 
